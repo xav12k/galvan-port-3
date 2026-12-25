@@ -1,0 +1,26 @@
+# Turnip, Mesa's Vulkan driver for Adreno (MIT), from Mesa's own source: a pinned revision, no changes but what tools/turnip/ has.
+name: Driver
+on:
+  push:
+    branches: [driver]
+permissions:
+  contents: write
+jobs:
+  turnip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy ninja-build bison flex glslang-tools patchelf pkg-config python3-pip > /dev/null
+          pip3 install --break-system-packages -q meson mako pyyaml packaging
+          meson --version; glslangValidator --version | head -1; ls /usr/local/lib/android/sdk/ndk
+      - name: Build
+        run: bash tools/turnip/build.sh
+      - name: Store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd work-turnip/out; T="turnip-$(cut -c1-10 REVISION)-${{ github.run_number }}"
+          gh release create "$T" libvulkan_turnip.so SHA256.txt REVISION --prerelease --target "$GITHUB_SHA" --title "Turnip $(cut -c1-10 REVISION)" --notes "Mesa's Vulkan driver for Adreno (MIT licence), built from https://gitlab.freedesktop.org/mesa/mesa at the revision in REVISION by tools/turnip/build.sh. Used by the app's build."
