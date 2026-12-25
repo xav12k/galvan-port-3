@@ -46,9 +46,13 @@ pub enum HelperId {
     CallNtDirect = 21,
     Tsc = 22,
     FinishCall = 23,
+    /// The same helpers as 16 and 17 under new numbers: code that names the old ones was made before `lower_mul` and
+    /// `lower_div` and is translated again (cache.rs).
+    DivSlow = 24,
+    MulSmall = 25,
 }
 
-pub const HELPER_COUNT: usize = 24;
+pub const HELPER_COUNT: usize = 26;
 
 /// Places in `SeCpu` that translated code reads: the table of cells (`arena::cells`) and the helpers' addresses. They lie in
 /// `region_count_shared` and `return_predictions`, which nothing else uses here. `link_cpu` fills them.
@@ -106,6 +110,8 @@ pub fn helper_address(id: u16) -> Option<u64> {
         21 => se_jit_call_nt_direct as *const () as usize,
         22 => se_jit_tsc as *const () as usize,
         23 => se_jit_finish_call as *const () as usize,
+        24 => se_jit_idiv as *const () as usize,
+        25 => se_jit_mul128 as *const () as usize,
         _ => return None,
     };
     Some(ptr as u64)

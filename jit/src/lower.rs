@@ -1852,6 +1852,131 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.b.ins().return_(&[rc]);
     }
 
+    /// MUL and IMUL with one operand: rdx:rax = rax * x.
+    fn lower_mul(&mut self, ins: &Instruction, signed: bool) {
+        let w = self.op_size(ins, 0);
+        let rhs = self.read_op(ins, 0, w);
+        if w < 4 || !self.identity_mem {
+            self.flush_state_to_cpu();
+            let fn_addr = self.helper_ptr(HelperId::MulSmall);
+            let sz = self.b.ins().iconst(types::I32, w as i64);
+            let sgn = self.b.ins().iconst(types::I32, signed as i64);
+            let call = self.b.ins().call_indirect(self.sig_mul128, fn_addr, &[self.cpu, rhs, sz, sgn]);
+            let ov = self.b.inst_results(call)[0];
+            self.load_state_from_cpu();
+            let ov8 = self.b.ins().ireduce(types::I8, ov);
+            self.b.def_var(self.cf, ov8);
+            self.b.def_var(self.of, ov8);
+            return;
+        }
+        let rax = self.b.use_var(self.regs[0]);
+        let (lo, hi, ov) = if w == 8 {
+            let lo = self.b.ins().imul(rax, rhs);
+            if signed {
+                let hi = self.b.ins().smulhi(rax, rhs);
+                let sign = self.b.ins().sshr_imm(lo, 63);
+                (lo, hi, self.b.ins().icmp(IntCC::NotEqual, hi, sign))
+            } else {
+                let hi = self.b.ins().umulhi(rax, rhs);
+                (lo, hi, self.b.ins().icmp_imm(IntCC::NotEqual, hi, 0))
+            }
+        } else {
+            let (a, b) = if signed {
+                (self.sign_extend_from(rax, 4), self.sign_extend_from(rhs, 4))
+            } else {
+                (self.mask_width(rax, 4), self.mask_width(rhs, 4))
+            };
+            let p = self.b.ins().imul(a, b);
+            let lo = self.mask_width(p, 4);
+            let hi = self.b.ins().ushr_imm(p, 32);
+            let ov = if signed {
+                let back = self.sign_extend_from(p, 4);
+                self.b.ins().icmp(IntCC::NotEqual, p, back)
+            } else {
+                self.b.ins().icmp_imm(IntCC::NotEqual, hi, 0)
+            };
+            (lo, hi, ov)
+        };
+        self.def_gpr(0, lo);
+        self.def_gpr(2, hi);
+        self.b.def_var(self.cf, ov);
+        self.b.def_var(self.of, ov);
+    }
+
+    /// DIV and IDIV. The usual ones, where rdx is only the extension of rax (compilers put it there just before), are one
+    /// division here; all others (a real 128-bit dividend, division by 0 or -1, overflow) go to the helper.
+    fn lower_div(&mut self, ins: &Instruction, signed: bool) {
+        let w = self.op_size(ins, 0);
+        let den = self.read_op(ins, 0, w);
+        let inline = w >= 4 && self.identity_mem;
+        let done = self.b.create_block();
+        if inline {
+            let rax = self.b.use_var(self.regs[0]);
+            let rdx = self.b.use_var(self.regs[2]);
+            let (num, d, ok) = match (w, signed) {
+                (8, false) => {
+                    let a = self.b.ins().icmp_imm(IntCC::Equal, rdx, 0);
+                    let b = self.b.ins().icmp_imm(IntCC::NotEqual, den, 0);
+                    (rax, den, self.b.ins().band(a, b))
+                }
+                (4, false) => {
+                    // rdx < den: the result fits, and den is not 0
+                    let lo = self.mask_width(rax, 4);
+                    let hi = self.b.ins().ishl_imm(rdx, 32);
+                    let n = self.b.ins().bor(hi, lo);
+                    let d = self.mask_width(den, 4);
+                    let h = self.mask_width(rdx, 4);
+                    (n, d, self.b.ins().icmp(IntCC::UnsignedLessThan, h, d))
+                }
+                _ => {
+                    let (n, d) = (self.sign_extend_from(rax, w), self.sign_extend_from(den, w));
+                    let sign = self.b.ins().sshr_imm(n, 63);
+                    let have = self.sign_extend_from(rdx, w);
+                    let a = self.b.ins().icmp(IntCC::Equal, have, sign);
+                    let d1 = self.b.ins().iadd_imm(d, 1);
+                    let b = self.b.ins().icmp_imm(IntCC::UnsignedGreaterThan, d1, 1);
+                    (n, d, self.b.ins().band(a, b))
+                }
+            };
+            let fast = self.b.create_block();
+            let slow = self.b.create_block();
+            self.b.set_cold_block(slow);
+            self.b.ins().brif(ok, fast, &[], slow, &[]);
+            self.b.switch_to_block(fast);
+            self.b.seal_block(fast);
+            let q = if signed { self.b.ins().sdiv(num, d) } else { self.b.ins().udiv(num, d) };
+            let back = self.b.ins().imul(q, d);
+            let rem = self.b.ins().isub(num, back);
+            let (q, rem) = (self.mask_width(q, w), self.mask_width(rem, w));
+            self.b.def_var(self.regs[0], q);
+            self.b.def_var(self.regs[2], rem);
+            self.b.ins().jump(done, &[]);
+            self.b.switch_to_block(slow);
+            self.b.seal_block(slow);
+        }
+        // (What is marked as changed stays marked: on the other way it is.)
+        self.flush_state_to_cpu();
+        let fn_addr = self.helper_ptr(HelperId::DivSlow);
+        let sz = self.b.ins().iconst(types::I32, w as i64);
+        let sgn = self.b.ins().iconst(types::I32, signed as i64);
+        let call = self.b.ins().call_indirect(self.sig_idiv, fn_addr, &[self.cpu, den, sz, sgn]);
+        let rc = self.b.inst_results(call)[0];
+        let ok_blk = self.b.create_block();
+        let err_blk = self.b.create_block();
+        self.b.set_cold_block(err_blk);
+        self.b.ins().brif(rc, err_blk, &[], ok_blk, &[]);
+        self.b.switch_to_block(err_blk);
+        self.b.seal_block(err_blk);
+        self.b.ins().return_(&[rc]);
+        self.b.switch_to_block(ok_blk);
+        self.b.seal_block(ok_blk);
+        self.load_state_from_cpu();
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(done);
+        self.b.seal_block(done);
+        self.dirty.0 |= 1 << 0 | 1 << 2;
+    }
+
     /// `jmp` through a table: halving search among the places where it can go; any other address leaves the function.
     fn emit_switch(&mut self, tv: Value, off: Value, first: u64, ts: &[(u64, Block)]) {
         if ts.len() == 1 {
@@ -2963,18 +3088,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             Mnemonic::Imul => {
                 let nops = ins.op_count();
                 if nops == 1 {
-                    let w = self.op_size(ins, 0);
-                    let rhs = self.read_op(ins, 0, w);
-                    self.flush_state_to_cpu();
-                    let fn_addr = self.helper_ptr(HelperId::Mul128);
-                    let sz = self.b.ins().iconst(types::I32, w as i64);
-                    let sgn = self.b.ins().iconst(types::I32, 1);
-                    let call = self.b.ins().call_indirect(self.sig_mul128, fn_addr, &[self.cpu, rhs, sz, sgn]);
-                    let ov = self.b.inst_results(call)[0];
-                    self.load_state_from_cpu();
-                    let ov8 = self.b.ins().ireduce(types::I8, ov);
-                    self.b.def_var(self.cf, ov8);
-                    self.b.def_var(self.of, ov8);
+                    self.lower_mul(ins, true);
                 } else {
                     let w = self.op_size(ins, 0);
                     let (a, b) = if nops == 2 {
@@ -2985,44 +3099,28 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let sa = self.sign_extend_from(a, w);
                     let sb = self.sign_extend_from(b, w);
                     let r = self.b.ins().imul(sa, sb);
+                    if self.cur_live_flags & (RflagsBits::CF | RflagsBits::OF) != 0 {
+                        let ov = if w == 8 {
+                            let hi = self.b.ins().smulhi(sa, sb);
+                            let sign = self.b.ins().sshr_imm(r, 63);
+                            self.b.ins().icmp(IntCC::NotEqual, hi, sign)
+                        } else {
+                            let back = self.sign_extend_from(r, w);
+                            self.b.ins().icmp(IntCC::NotEqual, r, back)
+                        };
+                        self.b.def_var(self.cf, ov);
+                        self.b.def_var(self.of, ov);
+                    }
                     self.write_op(ins, 0, r, w);
                 }
                 return Ok(false);
             }
             Mnemonic::Mul => {
-                let w = self.op_size(ins, 0);
-                let rhs = self.read_op(ins, 0, w);
-                self.flush_state_to_cpu();
-                let fn_addr = self.helper_ptr(HelperId::Mul128);
-                let sz = self.b.ins().iconst(types::I32, w as i64);
-                let sgn = self.b.ins().iconst(types::I32, 0);
-                let call = self.b.ins().call_indirect(self.sig_mul128, fn_addr, &[self.cpu, rhs, sz, sgn]);
-                let ov = self.b.inst_results(call)[0];
-                self.load_state_from_cpu();
-                let ov8 = self.b.ins().ireduce(types::I8, ov);
-                self.b.def_var(self.cf, ov8);
-                self.b.def_var(self.of, ov8);
+                self.lower_mul(ins, false);
                 return Ok(false);
             }
             Mnemonic::Div | Mnemonic::Idiv => {
-                let w = self.op_size(ins, 0);
-                let den = self.read_op(ins, 0, w);
-                self.flush_state_to_cpu();
-                let fn_addr = self.helper_ptr(HelperId::Idiv);
-                let sz = self.b.ins().iconst(types::I32, w as i64);
-                let sgn = self.b.ins().iconst(types::I32, if m == Mnemonic::Idiv { 1 } else { 0 });
-                let call = self.b.ins().call_indirect(self.sig_idiv, fn_addr, &[self.cpu, den, sz, sgn]);
-                let rc = self.b.inst_results(call)[0];
-                let ok_blk = self.b.create_block();
-                let err_blk = self.b.create_block();
-                let is_ok = self.b.ins().icmp_imm(IntCC::Equal, rc, SE_OK as i64);
-                self.b.ins().brif(is_ok, ok_blk, &[], err_blk, &[]);
-                self.b.switch_to_block(err_blk);
-                self.b.ins().return_(&[rc]);
-                self.b.seal_block(err_blk);
-                self.b.switch_to_block(ok_blk);
-                self.b.seal_block(ok_blk);
-                self.load_state_from_cpu();
+                self.lower_div(ins, m == Mnemonic::Idiv);
                 return Ok(false);
             }
 

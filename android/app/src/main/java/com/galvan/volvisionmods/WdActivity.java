@@ -177,9 +177,9 @@ public class WdActivity extends SDLActivity {
              * left out earlier, no second pass for how their leaves move (only TAA needs it, Low uses FXAA) */
             "foliage.LODDistanceScale=0.35", "foliage.MinimumScreenSize=0.03", "foliage.CullDistanceScale=0.6", "foliage.DitheredLOD=0", "grass.Enable=0",
             "r.Velocity.EnableVertexDeformation=0", "r.Velocity.EnableLandscapeGrass=0", "r.FXAA.Quality=1", "r.SeparateTranslucencyScreenPercentage=50",
-            /* One hidden-or-not box for a group of trees instead of up to 16. (r.HZBOcclusion=2, one test for everything, in 0.1.3: no
+            /* (One hidden-or-not box for a group of trees: w64_jit.c, one_box_for_each_group. r.HZBOcclusion=2, one test for everything, in 0.1.3: no
              * faster, and the graphics driver stopped after 3 minutes.) No echo of the sound: a filter that always runs. */
-            "foliage.MinOcclusionQueriesPerComponent=1", "foliage.MaxOcclusionQueriesPerComponent=1", "au.DisableReverbSubmix=1",
+            "au.DisableReverbSubmix=1",
             "r.SceneColorFormat=3",                       /* 32 instead of 64 bits a pixel, what Unreal's own low setting has */
         };
         /* Mali: every pixel of a step goes out to the phone's memory and back, and the geometry stage (light volumes) is slow. */

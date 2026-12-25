@@ -128,7 +128,7 @@ fn main() {
                     sc.call_limit = 16384;
                     sc.step_limit = u64::MAX;
                     for k in 0..40u64 {
-                        let id = [9, 0, 1, 2, 7, 8, 11, 10][((k + if k < 8 { 0 } else { t }) % 8) as usize];
+                        let id = [9, 0, 1, 2, 12, 8, 11, 10][((k + if k < 8 { 0 } else { t }) % 8) as usize];
                         let (n, s) = (if id == 0 { 15 } else { k * 9 + 200 }, k * 77 + 5);
                         (sc.r[1], sc.r[2], sc.r[8], sc.r[4]) = (id, n, s, top - 40);
                         *((top - 40) as *mut u64) = 0x7777_0000;
@@ -166,9 +166,9 @@ fn main() {
             }
             c.r[0]
         };
-        let tests: [(&str, u64); 12] = [
+        let tests: [(&str, u64); 13] = [
             ("fib", 32), ("calls", 6_000_000), ("virtual", 6_000_000), ("boxes", 200_000), ("sort", 60),
-            ("table", 4_000_000), ("odd", 6_000_000), ("machine", 20_000_000), ("matrix", 3_000_000), ("random", 1_500), ("tails", 1_000_000), ("seams", 10_000_000),
+            ("table", 4_000_000), ("odd", 6_000_000), ("machine", 20_000_000), ("matrix", 3_000_000), ("random", 1_500), ("tails", 1_000_000), ("seams", 10_000_000), ("muldiv", 1_000_000),
         ];
         let mut bad = 0;
         for (id, (name, n)) in tests.iter().enumerate() {

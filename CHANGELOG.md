@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.7
+- Much less work for the graphics chip and the render thread: one hidden-or-not box for each group of trees instead of up to 16 (up to 3000 fewer draws in a picture). The setting of 0.1.2 for this never worked: the number is fixed when the game is packed.
+- Speed: multiplications to 128 bits and divisions are done in place instead of in a helper.
+- Fixed: the overflow result of IMUL with two or three operands.
+- The log says which parts of the engine the processor time goes to.
+
 ## v0.1.6
 - Fixed: the game stopped during loading when two threads read at the same odd address at the same moment.
 - Tests for the translated code with eight threads at once.

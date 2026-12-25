@@ -8,7 +8,7 @@
 use crate::arena::{CodeTable, WxArena};
 use crate::cpu::SeNtFn64;
 use crate::lower::{arm_tso_mode, host_arm64_caps, patch_relocs, CompiledCode, Opts};
-use crate::memory::CACHE_HELPER_COUNT;
+use crate::memory::{HelperId, CACHE_HELPER_COUNT};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -123,6 +123,7 @@ fn load_cache_file(
     pe_size: u64,
     arena: &WxArena,
     nt_table: &CodeTable,
+    stale: &mut Vec<u64>,
 ) -> (bool, usize, u64) {
     let mut loaded = 0usize;
     let mut valid_len = 0u64;
@@ -194,6 +195,10 @@ fn load_cache_file(
                     break;
                 }
                 valid_len += 24 + (reloc_count as u64) * 8 + (code_len as u64);
+                if relocs.iter().any(|r| r.1 == HelperId::Idiv as u16 || r.1 == HelperId::Mul128 as u16) {
+                    stale.push(va); // from before multiplications and divisions were done in place
+                    continue;
+                }
                 pending_bytes += code_buf.len();
                 pending_meta.push((va, flags));
                 pending_code.push(code_buf);
@@ -248,6 +253,8 @@ pub struct DiskCache {
     path: PathBuf,
     /// Files that other versions (or other settings) of the translator left for this program.
     old: Vec<PathBuf>,
+    /// Functions in this file whose code is outdated.
+    pub stale: Vec<u64>,
     pe_size: u64,
     writer: Mutex<Option<File>>,
 }
@@ -294,9 +301,10 @@ impl DiskCache {
             }
         }
 
+        let mut stale = Vec::new();
         // 1. Load optional read-only Self-Build AOT bundle first (if seeded from APK assets/aot/).
         let aot_loaded = if let Some(aot_path) = find_compatible_aot_bundle(&dir, arch, caps, tso, pe_sha16) {
-            let (_, n, bytes) = load_cache_file(&aot_path, pe_size, arena, nt_table);
+            let (_, n, bytes) = load_cache_file(&aot_path, pe_size, arena, nt_table, &mut stale);
             if n > 0 {
                 eprintln!(
                     "[jit] aot bundle path={} loaded={} bytes={}",
@@ -312,7 +320,7 @@ impl DiskCache {
 
         // 2. Load mutable Lazy-JIT cache on top (any unharvested functions append here).
         let path = dir.join(cur_name);
-        let (header_ok, jit_loaded, valid_len) = load_cache_file(&path, pe_size, arena, nt_table);
+        let (header_ok, jit_loaded, valid_len) = load_cache_file(&path, pe_size, arena, nt_table, &mut stale);
         let loaded = aot_loaded + jit_loaded;
 
         let writer = if header_ok {
@@ -353,6 +361,7 @@ impl DiskCache {
             Some(Self {
                 path,
                 old,
+                stale,
                 pe_size,
                 writer: Mutex::new(writer),
             }),

@@ -121,9 +121,29 @@ sx1: .byte 0x21, 0, 0, 0
 NI u64 seams(u64 n, u64 s) { u64 a = s, b = 7; for (; n; n--) { a = a * 5 + 3; if (a & 1) { a ^= b; b += 3; } else { a += n; a = a >> 9 | a << 55; } } return a; }
 #endif
 
+/* products of 128 bits, their overflow, divisions with and without a sign */
+#define MULHI(a, b) (u64)((unsigned __int128)(a) * (b) >> 64)
+#define SMULHI(a, b) (u64)((__int128)(a) * (b) >> 64)
+NI u64 u32div(u32 a, u32 b) { return (u64)(a / b) << 32 | a % b; }
+NI u64 i32div(i32 a, i32 b) { return (u64)(u32)(a / b) << 32 | (u32)(a % b); }
+NI u64 u64div(u64 a, u64 b) { return a / b * 31 + a % b; }
+NI u64 i64div(i64 a, i64 b) { return (u64)(a / b) * 31 + (u64)(a % b); }
+NI u64 muldiv(u64 n, u64 s) {
+    u64 h = s;
+    for (u64 i = 0; i < n; i++) {
+        s = s * 6364136223846793005ull + 1442695040888963407ull; u64 a = s >> (i & 63), b = (s ^ s >> 31) >> (i * 7 & 63); u64 v; i64 w; i32 x;
+        h = h * 31 + MULHI(a, b) + SMULHI((i64)s, (i64)b) * 3 + a * b;
+        h += __builtin_mul_overflow(a, b, &v) * 5 + __builtin_mul_overflow((i64)a, (i64)b, &w) * 7 + __builtin_mul_overflow((i32)a, (i32)b, &x) * 11; h ^= v + (u64)w + (u32)x;
+        h += u32div((u32)a, (u32)b | 1) ^ u64div(a, b | 1);
+        i32 d = (i32)b; i64 e = (i64)(s ^ b); if (!d || (d == -1 && (i32)a == (i32)0x80000000)) d = -3; if (!e || e == -1) e = -5;
+        h = h * 7 + i32div((i32)a, d) + i64div((i64)s, e) + i32div((i32)a & 0xffff, -1) + i64div((i64)a >> 1, -1);
+    }
+    return h;
+}
+
 NI u64 run_test(u64 id, u64 n, u64 s) {
     switch (id) {
     case 0: return fib(n); case 1: return calls(n, s); case 2: return virtuals(n, s); case 3: return boxes(n, s); case 4: return sorting(n, s);
-    case 5: return table(n, s); case 6: return odd(n, s); case 7: return machine(n, s); case 8: return matrices(n, s); case 9: return random_functions(n, s); case 10: return tails(n, s); case 11: return seams(n, s);
+    case 5: return table(n, s); case 6: return odd(n, s); case 7: return machine(n, s); case 8: return matrices(n, s); case 9: return random_functions(n, s); case 10: return tails(n, s); case 11: return seams(n, s); case 12: return muldiv(n, s);
     } return 0;
 }

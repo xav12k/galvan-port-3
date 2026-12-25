@@ -165,7 +165,9 @@ impl JitEngine {
             let start = |t| imgs.iter().any(|p| p.contains_code(t) && p.pdata_range_for(t).is_none_or(|r| r.0 == t));
             dc.old_functions()
                 .into_iter()
-                .filter(|&t| start(t) && seen.insert(t) && self.nt_table.get_tagged(t).is_none())
+                .filter(|&t| start(t))
+                .chain(dc.stale.iter().copied())
+                .filter(|&t| seen.insert(t) && self.nt_table.get_tagged(t).is_none())
                 .collect()
         };
         if !list.is_empty() {
@@ -362,6 +364,25 @@ pub unsafe extern "C" fn w64_jit_add_image(
 #[no_mangle]
 pub extern "C" fn w64_jit_prepare() {
     engine().prepare();
+}
+
+/// The runtime changed the program's code at `va` in memory: the function there is translated from what is there now. (Not
+/// written to the file, where its first translation stays.)
+#[no_mangle]
+pub extern "C" fn w64_jit_retranslate(va: u64) -> i32 {
+    let eng = engine();
+    let imgs = eng.images.read().unwrap();
+    let Some(pe) = imgs.iter().find(|p| p.contains_code(va)) else { return -1 };
+    let lo = pe.pdata_range_for(va).map_or(va, |r| r.0);
+    let Ok(decoded) = decoder::decode_function(pe, lo, 0) else { return -1 };
+    let Ok(mut code) = lower::compile_function(&decoded, 0, true) else { return -1 };
+    if lower::patch_relocs(&mut code.bytes, &code.relocs).is_err() {
+        return -1;
+    }
+    let _guard = eng.compile_lock.lock().unwrap();
+    let Ok(at) = eng.arena.emit_live(&code.bytes) else { return -1 };
+    eng.nt_table.insert_tagged(lo, unsafe { core::mem::transmute::<*const u8, SeNtFn64>(at) }, pe.is_eh_entry(lo));
+    0
 }
 
 /// How many functions `w64_jit_prepare` has to translate (0: nothing to do).

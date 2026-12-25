@@ -122,6 +122,20 @@ static void report_samples(void)
     len = snprintf(line, sizeof line, "[spots] game code %.1f, app %.1f, system %.1f:", 100.0 * guest / n, 100.0 * host / n, 100.0 * (n - guest - host) / n);
     for (int j = 0; j < k && j < 24 && len < 1100; j++) if (s[j].va) len += snprintf(line + len, sizeof line - (size_t)len, " +%llx %.1f", (unsigned long long)(s[j].va - 1), 100.0 * s[j].n / n);
     w64_log("%s", line);
+    /* the game's code by megabytes: neighbours belong to the same part of the engine */
+    k = 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t o = vas[i] >> 20;
+        int j = 0;
+        if (!o) continue;
+        while (j < k && s[j].va != o) j++;
+        if (j == k) { s[k].va = o; s[k++].n = 0; }
+        s[j].n++;
+    }
+    qsort(s, (size_t)k, sizeof s[0], by_n);
+    len = snprintf(line, sizeof line, "[spots] game code by megabyte:");
+    for (int j = 0; j < k && j < 40 && len < 1100; j++) len += snprintf(line + len, sizeof line - (size_t)len, " %llx %.1f", (unsigned long long)s[j].va, 100.0 * s[j].n / n);
+    w64_log("%s", line);
 }
 static int g_look_tid;
 static void nap10(int look)

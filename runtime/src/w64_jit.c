@@ -81,6 +81,7 @@ extern int32_t w64_jit_add_image(uint64_t image_base, const uint8_t *image_bytes
 extern int32_t w64_jit_call(SeCpu *c, uint64_t target);
 extern int32_t w64_jit_call_raw(SeCpu *c, uint64_t target);
 extern void w64_jit_prepare(void);
+extern int32_t w64_jit_retranslate(uint64_t va);
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
 
 extern void dispatch(CPU *c, uint64_t target);
@@ -298,6 +299,29 @@ static int32_t w64_jit_single_step(SeCpu *sc, uint64_t trap_rip)
 
 static int g_jit_ready;
 
+/* Unreal tests each group of trees or stones with up to 16 boxes of its own ("is one of its parts to be seen?"), a number that
+ * is fixed when the game is packed: 600 to 3000 draws in each picture, 12 ms of the graphics chip and a third of a processor
+ * core. Its other way, one box for the whole group, is what it does when a group has no such parts: the test
+ * "component->OcclusionLayerNumNodes == 0" in FHierarchicalStaticMeshSceneProxy::SetupOcclusion always says so here.
+ * (cmp [rdx+x], ecx; je +0x68; mov rax, [r14]: found by its form, only when there is exactly one such place.) */
+static void one_box_for_each_group(void)
+{
+    static const uint8_t form[] = { 0x0A, 0x00, 0x00, 0x74, 0x68, 0x49, 0x8B, 0x06, 0x44, 0x8B, 0x48, 0x0C };
+    uint8_t *b = (uint8_t *)(uintptr_t)g_mods[0].base, *at = NULL, *p = b;
+    size_t n = (size_t)g_mods[0].size;
+    int found = 0;
+    if (getenv("W64_TREE_BOXES")) return;
+    while ((p = memmem(p, n - (size_t)(p - b), form, sizeof form))) {
+        if (p > b + 3 && p[-3] == 0x39 && p[-2] == 0x8A) { at = p + 3; found++; }
+        p++;
+    }
+    if (found != 1) { w64_log("[compat] one box for each group of trees: not found (%d)", found); return; }
+    *at = 0xEB;                                          /* je -> jmp */
+    int32_t rc = w64_jit_retranslate((uint64_t)(uintptr_t)at);
+    if (rc) *at = 0x74;
+    w64_log("[compat] one box for each group of trees: %s", rc ? "could not be translated" : "on");
+}
+
 int w64_jit_setup(const char *userdir)
 {
     if (g_nmods <= 0) return -1;
@@ -319,6 +343,7 @@ int w64_jit_setup(const char *userdir)
         }
     }
     w64_jit_prepare();
+    one_box_for_each_group();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (%d PE images, %llu cached functions from %s)",
