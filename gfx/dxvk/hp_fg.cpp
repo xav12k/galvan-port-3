@@ -22,6 +22,7 @@ namespace dxvk { HpFrameGen* hpFrameGen(const Rc<DxvkDevice>&, VkExtent2D) { ret
 #include <android/hardware_buffer.h>
 #include <android/native_window.h>
 #include <android/surface_control.h>
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdlib>
@@ -87,6 +88,7 @@ class FrameGen : public HpFrameGen {
     VkSemaphore m_wait[N] = { }, m_done[N] = { };
     uint64_t m_n = 0, m_presented = 0;
     std::atomic<bool> m_dead{false};
+    std::atomic<int64_t> m_rest{0};                      // until then only the game's own pictures
 
     PFN_vkGetSemaphoreFdKHR m_getFd = nullptr;
     PFN_vkImportSemaphoreFdKHR m_importFd = nullptr;
@@ -197,7 +199,7 @@ public:
         bool made = false;
         for (int k = 0; k < 2 && !dead(); k++) {
             const int c = int(n + k) & 1;                 // the one whose turn it is first
-            const uint32_t want = k == 0 && n > 0 && !film_covers() ? 1 : 0;   // (none between the pictures of a film)
+            const uint32_t want = k == 0 && n > 0 && !film_covers() && now_ns() > m_rest.load(std::memory_order_relaxed) ? 1 : 0;   // (none between the pictures of a film)
             BbLsfgPresent p{ { -1, -1, -1 }, -1, 0 };
             char err[300] = "";
             if (m_lib.present(m_ctx[c], fd >= 0 ? dup(fd) : -1, want, &p, err, sizeof err) != 0) { w64_log("[fg] %s", err); fail("present", 0); break; }
@@ -342,7 +344,8 @@ private:
     void show_loop() {
         pthread_setname_np(pthread_self(), "RHI-frames");
         int64_t last = 0, lastReal = 0, every = 33333333, told = now_ns(), sumMade = 0;
-        uint32_t shown = 0, skipped = 0;
+        uint32_t shown = 0, skipped = 0, lateRun = 0, run = 0;
+        int64_t pause = 10000000000ll;
         for (;;) {
             Job j;
             size_t behind;
@@ -375,6 +378,19 @@ private:
                 if (j.madeFd >= 0) close(j.madeFd);
                 if (j.made) skipped++;
                 lastReal = now_ns();
+            }
+            // Every third made picture too late: the chip is full, and an uneven 30 to 60 looks worse than an even 30. A rest,
+            // in which the game gets the chip for itself; longer each time it was no use to come back.
+            if (j.made) {
+                run++; lateRun += use ? 0 : 1;
+                if (run == 120) {
+                    if (lateRun > 40) {
+                        m_rest = now_ns() + pause;
+                        w64_log("[fg] %u of 120 made pictures too late: a rest of %d s", lateRun, int(pause / 1000000000));
+                        pause = std::min<int64_t>(pause * 2, 60000000000ll);
+                    } else if (lateRun < 10) pause = 10000000000ll;
+                    run = lateRun = 0;
+                }
             }
             put(j.real, j.realFd);
             if (now_ns() - told > 30000000000ll) {

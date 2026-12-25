@@ -335,12 +335,17 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeKey(JNIEnv
 {
     (void)env; (void)cls;
     if (vk) w64_user32_key((int)vk, down ? 1 : 0);
+    if (down && (vk == 'Z' || vk == 0x0D)) { static int told; if (told++ < 20) w64_log("[android] key %s", vk == 'Z' ? "Z" : "Enter"); }
 }
 
 /* A text for the game's own text box, as if it were typed: one character every 35 ms. */
 static void *type_thread(void *arg)
 {
     uint16_t *t = arg;
+    /* first what is in the text box already goes (the end, then backspaces), or a second try stands behind the first */
+    w64_user32_key(0x23 /* VK_END */, 1); usleep(30000); w64_user32_key(0x23, 0);
+    for (int i = 0; i < 90; i++) { w64_user32_key(0x08, 1); usleep(4000); w64_user32_key(0x08, 0); usleep(4000); }
+    usleep(60000);
     for (int i = 0; t[i]; i++) {
         w64_user32_post_input(0x0102 /* WM_CHAR */, t[i], 1);
         usleep(35000);

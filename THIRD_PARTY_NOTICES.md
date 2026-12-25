@@ -32,7 +32,7 @@ Building the Android APK fetches and links the following open-source third-party
 ## Mesa Turnip (Freedreno Vulkan Driver)
 - **Project**: Mesa 3D (<https://gitlab.freedesktop.org/mesa/mesa>) / AdrenoToolsDrivers packaging
 - **License**: MIT License
-- **Usage**: Optional bundled open-source Vulkan driver for Qualcomm Adreno 6xx/7xx GPUs (`libvulkan_turnip.so`).
+- **Usage**: Optional bundled open-source Vulkan driver for Qualcomm Adreno 6xx, 7xx and 8xx GPUs (`libvulkan_turnip.so`), built from Mesa revision 80b500ce96678ba025c26a8e80e5eef0956897f2 by `tools/turnip/build.sh`, without changes.
 
 ## `stb_vorbis` / `stb`
 - **Project**: <https://github.com/nothings/stb>

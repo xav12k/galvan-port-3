@@ -216,6 +216,19 @@ static int hook_ioctl(int fd, unsigned long req, void *arg) {
         ((struct kgsl_ctx_create *)arg)->flags = asked | KGSL_CONTEXT_PWR_CONSTRAINT;
         r = real_ioctl(fd, req, arg);
     }
+    /* The driver asks whose work stopped the chip, and the kernel tells it only once: the answer goes into the log. */
+    if (r == 0 && arg && nr == 0x0902 && ((struct kgsl_prop *)arg)->type == KGSL_PROP_GPU_RESET_STAT && ((struct kgsl_prop *)arg)->value) {
+        const unsigned v = *(const unsigned *)((struct kgsl_prop *)arg)->value;
+        static int said;
+        if (v && said++ < 6) w64_log("[gpu] the kernel to the driver: %s", v == 1 ? "your work stopped the chip" : v == 2 ? "the work of another program stopped the chip" : "the chip was stopped, not known by whom");
+    }
+    /* waits for the chip's work that end with an error */
+    if (r < 0 && nr != 0x094A && nr != 0x0913 && errno != EINTR && errno != EAGAIN && errno != ETIMEDOUT) {
+        int e = errno;
+        static int said;
+        if (said++ < 12) w64_log("[gpu] the driver's call %#x: error %d (%s)", nr, e, strerror(e));
+        errno = e;
+    }
     if (r < 0 && nr == 0x094A) {
         int e = errno;
         static int told;

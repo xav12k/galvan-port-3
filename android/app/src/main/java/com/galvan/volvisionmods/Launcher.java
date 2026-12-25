@@ -791,6 +791,17 @@ public class Launcher extends Activity {
         updateJitCacheButton();
         updateSettingButtons();
         if (play != null && importer == null) refresh();
+        /* 0.2.7 has a newer Turnip of its own: who had an imported one that stopped gets it, once. The other stays in the list. */
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!sp.getBoolean("own_turnip", false)) {
+            SharedPreferences.Editor ed = sp.edit().putBoolean("own_turnip", true);
+            if (sp.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto").startsWith("custom:") && new File(userDir(this), "turnip_way.txt").exists()) {
+                ed.putString(VulkanDriverManager.PREF_DRIVER_MODE, "turnip");
+                android.widget.Toast.makeText(this, R.string.own_turnip, android.widget.Toast.LENGTH_LONG).show();
+            }
+            ed.commit();
+            updateSettingButtons();
+        }
         File stopped = new File(userDir(this), "gpu_stopped.txt");
         if (stopped.exists() && stopped.delete()) {
             new android.app.AlertDialog.Builder(this).setTitle(R.string.gpu_stopped_title).setMessage(R.string.gpu_stopped)

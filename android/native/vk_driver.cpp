@@ -159,6 +159,7 @@ static bool isTurnipAutoGpu(const std::string& raw, uint32_t vendorId, uint32_t 
     while (pos < lower.size() && !std::isdigit(static_cast<unsigned char>(lower[pos]))) ++pos;
     if (pos >= lower.size()) return false;
     if (lower[pos] == '6') return true; // Adreno 6xx: Auto-Turnip
+    if (!lower.compare(pos, 3, "725") || !lower.compare(pos, 3, "730")) return true; // wrong picture with the system's driver
     /* Adreno 7xx/8xx and Mali/Immortalis/Xclipse stay on System Vulkan by default
      * (bundled Mesa Turnip hits VK_ERROR_DEVICE_LOST on Disrupt SM5.0 compute shaders on
      * Adreno 730; users can still manually select Turnip or import a custom .zip/.so driver). */

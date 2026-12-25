@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.7
+- The bundled Turnip driver is built from Mesa's own source now (25 December 2026) and has the corrections of the last months for the Adreno 725 and 730.
+- Frame generation takes a rest when a third of its pictures come too late: an even 30 instead of an uneven 30 to 60.
+- Balanced: fewer and nearer shadows.
+- The typing bar empties the game's text box before it types.
+
 ## v0.2.6
 - Films (the transformation) without stutter: while one is on the screen the game runs at the film's own rate, one picture of the game for each of the film, and frame generation makes no pictures in between.
 - Films are handed to the game at the size that can be seen: a quarter of the bytes for the transformation at 720.

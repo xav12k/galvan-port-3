@@ -3,7 +3,7 @@
 #   - dxvk-native (zlib, Direct3D 11 -> Vulkan) at tag native-1.9.2b
 #   - SDL 3.2.12 (zlib, Android window/input/gamepad/audio)
 #   - libadrenotools (BSD-2-Clause, custom Vulkan driver loader)
-#   - Mesa Turnip v26.0.0-R8 GMEM (MIT, Adreno 6xx/7xx Vulkan driver)
+#   - Mesa Turnip, our own build of a pinned revision (MIT, Adreno 6xx/7xx/8xx Vulkan driver)
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TP=$ROOT/third_party
@@ -30,16 +30,13 @@ if [ ! -d libadrenotools/.git ]; then
   git clone -q --depth 1 --recursive https://github.com/bylaws/libadrenotools.git libadrenotools
 fi
 
+# (built from Mesa's source by .github/workflows/driver.yml with tools/turnip/build.sh)
 if [ ! -f turnip/libvulkan_turnip.so ]; then
-  echo "fetch Mesa Turnip v26.0.0-R8 GMEM"
+  echo "fetch Turnip 80b500ce96"
   mkdir -p turnip
-  TMPZIP=$(mktemp /tmp/turnip.XXXXXX.zip)
-  if curl -fsSL -o "$TMPZIP" "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/v26.0.0-rc08/Turnip_v26.0.0_R8_Gmem.zip"; then
-    python3 -c 'import zipfile, sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.endswith(".so")][0]; open(sys.argv[2],"wb").write(z.read(n))' "$TMPZIP" turnip/libvulkan_turnip.so
-  else
-    echo "warning: could not fetch Turnip ZIP; building without bundled Turnip"
-  fi
-  rm -f "$TMPZIP"
+  get https://github.com/xav12k/galvan-port-3/releases/download/turnip-80b500ce96-2/libvulkan_turnip.so turnip/new.so
+  echo "1163a05eac2e37f592d5719b847a36daa295cced226b0245a90e3bc0cdc5d7f7  turnip/new.so" | sha256sum -c -
+  mv turnip/new.so turnip/libvulkan_turnip.so
 fi
 
 if [ ! -f stb/stb_vorbis.c ]; then
