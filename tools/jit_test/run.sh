@@ -16,6 +16,7 @@ done
 clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunaligned.a; ar rcs $W/libunaligned.a $W/unaligned.o
 ( cd ../../jit; RUSTFLAGS="-L $W" cargo build --release --example jit_test )
 T=$(ls ../../jit/target/release/examples/jit_test)
+rm -rf $W/cache; mkdir -p $W/cache; timeout 300 $T $W/t1O2.exe $W/ref1.so $W/cache faults
 for seed in ${SEEDS:-1 2 3}; do for o in O2 O1; do
   for opt in 0 1 2 4 8 15; do
     [ $seed$o = 1O2 ] || [ $opt = 15 ] || continue

@@ -23,6 +23,63 @@ extern "C" fn on_fault(sig: i32, si: *mut libc::siginfo_t, uc: *mut libc::c_void
 
 const BASE: u64 = 0x1_4000_0000;
 
+/// Threads that come to the same odd access at the same time (runtime/src/unaligned.c replaces the instruction meanwhile).
+#[cfg(target_arch = "aarch64")]
+unsafe fn faults() {
+    const SITES: usize = 6000;
+    const T: usize = 8;
+    let len = (SITES + 1) * 4;
+    for round in 0..60u64 {
+        let p = libc::mmap(core::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) as *mut u32;
+        for i in 0..SITES {
+            // ldapr / ldar / stlr, 8 / 4 / 2 bytes; x0: loads, x1: this thread's own place; the loads end in x2 - x5
+            let (size, rt) = ([3u32, 2, 1][i % 3] << 30, 2 + (i % 4) as u32);
+            p.add(i).write(match i % 5 {
+                0 | 1 => size | 0x38BF_C000 | rt,
+                2 | 3 => size | 0x08DF_FC00 | rt,
+                _ => size | 0x089F_FC00 | 1 << 5 | 6,
+            });
+        }
+        p.add(SITES).write(0xD65F_03C0);
+        assert_eq!(libc::mprotect(p as *mut _, len, libc::PROT_READ | libc::PROT_EXEC), 0);
+        for l in (0..len).step_by(16) {
+            core::arch::asm!("dc cvau, {0}", "dsb ish", "ic ivau, {0}", in(reg) p as usize + l);
+        }
+        core::arch::asm!("dsb ish", "isb");
+        let code = p as usize;
+        let gate = std::sync::Barrier::new(T);
+        std::thread::scope(|s| {
+            for t in 0..T {
+                let gate = &gate;
+                s.spawn(move || {
+                    #[repr(align(64))]
+                    struct M([u8; 64]);
+                    let mut m = M([0; 64]);
+                    for (i, b) in m.0.iter_mut().enumerate() {
+                        *b = (i as u8).wrapping_mul(7).wrapping_add(t as u8);
+                    }
+                    let from = m.0.as_ptr() as usize + 15;
+                    let mut own = M([0; 64]);
+                    let to = own.0.as_mut_ptr() as usize + 15;
+                    let w = core::ptr::read_unaligned(from as *const u64);
+                    gate.wait();
+                    let (a, b, c, d): (u64, u64, u64, u64);
+                    core::arch::asm!("blr {c}", c = in(reg) code, inout("x0") from => _, in("x1") to, out("x2") a, out("x3") b, out("x4") c, out("x5") d,
+                        in("x6") w ^ round, lateout("x30") _, clobber_abi("C"));
+                    for v in [a, b, c, d] {
+                        assert!(v == w || v == w & 0xFFFF_FFFF || v == w & 0xFFFF, "{v:x} read, {w:x} there");
+                    }
+                    assert_eq!(core::ptr::read_unaligned(to as *const u64), w ^ round);
+                });
+            }
+        });
+        libc::munmap(p as *mut _, len);
+    }
+    println!("{T} threads at the same odd places: right ({usf_unaligned_patched} replaced)", usf_unaligned_patched = usf_unaligned_patched);
+}
+#[cfg(not(target_arch = "aarch64"))]
+unsafe fn faults() {}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let raw = std::fs::read(&a[1]).unwrap();
@@ -34,6 +91,9 @@ fn main() {
         sa.sa_flags = libc::SA_SIGINFO;
         for s in [libc::SIGBUS, libc::SIGSEGV, libc::SIGILL, libc::SIGTRAP] {
             libc::sigaction(s, &sa, core::ptr::null_mut());
+        }
+        if a.len() > 4 {
+            faults();
         }
         let pe = u32_(0x3c);
         let (nsec, opt) = (u16_(pe + 6), pe + 24);
@@ -55,6 +115,30 @@ fn main() {
         let dir = CString::new(a[3].as_str()).unwrap();
         assert_eq!(re2jit::w64_jit_init(BASE, img, size, dir.as_ptr()), 0);
         re2jit::w64_jit_prepare();
+
+        // Eight threads translate and call the same functions together (only tests that keep nothing in the program's memory)
+        let want_ = want as usize;
+        std::thread::scope(|s| {
+            for t in 0..8u64 {
+                let map = &map;
+                std::thread::Builder::new().stack_size(16 << 20).spawn_scoped(s, move || {
+                    let want: extern "C" fn(u64, u64, u64) -> u64 = core::mem::transmute(want_);
+                    let top = map(0, 8 << 20) as u64 + (8 << 20) - 0x1000;
+                    let sc = &mut *(libc::calloc(1, core::mem::size_of::<SeCpu>()) as *mut SeCpu);
+                    sc.call_limit = 16384;
+                    sc.step_limit = u64::MAX;
+                    for k in 0..40u64 {
+                        let id = [9, 0, 1, 2, 7, 8, 11, 10][((k + if k < 8 { 0 } else { t }) % 8) as usize];
+                        let (n, s) = (if id == 0 { 15 } else { k * 9 + 200 }, k * 77 + 5);
+                        (sc.r[1], sc.r[2], sc.r[8], sc.r[4]) = (id, n, s, top - 40);
+                        *((top - 40) as *mut u64) = 0x7777_0000;
+                        let rc = re2jit::w64_jit_call(sc, BASE + entry);
+                        assert_eq!((rc, sc.rip, sc.r[4], sc.r[0]), (0, 0x7777_0000, top - 32, want(id, n, s)), "thread {t}, test {id}");
+                    }
+                }).unwrap();
+            }
+        });
+        println!("8 threads together: right");
 
         const STACK: usize = 8 << 20;
         let stack = map(0, STACK) as u64 + STACK as u64 - 0x1000;

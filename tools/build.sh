@@ -48,9 +48,8 @@ export CARGO_HOME="${CARGO_HOME:-$ROOT/work/cargo}"
 export CC_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang"
 export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
-if [ ! -f jit/target/aarch64-linux-android/release/libre2jit.a ] || [ -n "$FORCE" ]; then
-  (cd jit && cargo build --release --target aarch64-linux-android --lib)
-fi
+# (Always: cargo itself sees whether something changed. A file from an older version must never end up in the app.)
+(cd jit && cargo build --release --target aarch64-linux-android --lib)
 
 if [ "$MODE" = "aot" ]; then
   echo "== 2b/7 precompile watch_dogs.exe + companion DLLs -> aarch64-linux-android AOT bundle ($JOBS threads)"

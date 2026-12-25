@@ -23,7 +23,6 @@ jobs:
             third_party
             build
           key: deps-${{ hashFiles('jit/**', 'gfx/dxvk/**', 'tools/fetch_deps.sh', 'tools/build_dxvk.sh', 'docker/**') }}
-          restore-keys: deps-
       - name: Build
         run: |
           chmod +x build.sh tools/*.sh
