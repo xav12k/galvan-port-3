@@ -36,7 +36,7 @@ public class WdActivity extends SDLActivity {
     private PadView padView;
     private String touchMode = "auto";
     private TextView fpsView;
-    private long fpsLastPresents, fpsLastT;
+    private long fpsLastPresents, fpsLastT, fpsLastMade;
     private final Runnable fpsPoll = new Runnable() {
         @Override public void run() {
             if (fpsView == null) return;
@@ -45,8 +45,10 @@ public class WdActivity extends SDLActivity {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (st != null && st.length >= 3 && st[2] > 0 && fpsLastT > 0 && now > fpsLastT) {
                     long fps = Math.round((st[2] - fpsLastPresents) * 1000.0 / (now - fpsLastT));
-                    fpsView.setText(fps + " FPS");
+                    long made = st.length >= 5 ? Math.round((st[4] - fpsLastMade) * 1000.0 / (now - fpsLastT)) : 0;
+                    fpsView.setText(made > 0 ? (fps + made) + " FPS (" + fps + " + " + made + ")" : fps + " FPS");
                 }
+                if (st != null && st.length >= 5) fpsLastMade = st[4];
                 if (st != null && st.length >= 3) fpsLastPresents = st[2];
                 fpsLastT = now;
             } catch (Throwable ignored) { }
@@ -292,6 +294,18 @@ public class WdActivity extends SDLActivity {
         int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", Launcher.FPS_STEADY) : prefs.getInt(Launcher.PREF_FPS, Launcher.FPS_STEADY);
         boolean steady = fpsCap == Launcher.FPS_STEADY;   /* 60, 48, 40 or 30, as the phone can keep it up (steady.c) */
         if (steady) fpsCap = 60;
+        /* Frame generation: an even 30 from the game, one made picture between each two */
+        String fg = in != null ? in.getStringExtra("fg_model") : null;
+        if (fg != null) {
+            steady = false;
+            fpsCap = 30;
+            android.graphics.Point px = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(px);
+            nativeSetenv("W64_VIEW", Math.max(px.x, px.y) + "x" + Math.min(px.x, px.y));
+            nativeSetenv("W64_FG_MODEL", fg);
+            if (in.getStringExtra("fg_dll") != null) nativeSetenv("W64_FG_DLL", in.getStringExtra("fg_dll"));
+        }
+        nativeSetenv("W64_FG", fg != null ? "1" : "0");
         nativeSetenv("W64_FPS_STEADY", steady ? "1" : "0");
         nativeSetenv("W64_GFX_PRESET", preset);
         String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "720");

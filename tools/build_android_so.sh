@@ -29,4 +29,11 @@ fi
 if [ -f "$ROOT/third_party/turnip/libvulkan_turnip.so" ]; then
   cp "$ROOT/third_party/turnip/libvulkan_turnip.so" "$J/libvulkan_turnip.so"
 fi
+# Frame generation, a library of its own that the app loads only when it is turned on
+FG=$ROOT/build/bloodframe
+$CMAKE -S "$ROOT/third_party/bloodframe" -B "$FG" -G Ninja -DBLOODFRAME=ON -DBUILD_TESTING=OFF -DCMAKE_MAKE_PROGRAM="$NINJA" \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+  -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" > "$FG.cmake.log" 2>&1 || { tail -40 "$FG.cmake.log"; exit 1; }
+"$NINJA" -C "$FG" -j"${JOBS:-14}" bloodframe
+"$S" --strip-unneeded -o "$J/libbloodframe.so" "$(find "$FG" -name libbloodframe.so | head -1)"
 ls -lh "$J"

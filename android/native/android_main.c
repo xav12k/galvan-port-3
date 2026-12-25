@@ -313,6 +313,7 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeLook(JNIEn
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out) __attribute__((weak));
 extern uint64_t w64_jit_prepare_total(void) __attribute__((weak));
 extern uint64_t hp_native_present_count(void) __attribute__((weak));
+extern uint64_t hp_fg_made(void) __attribute__((weak));          /* pictures made between (gfx/dxvk/hp_fg.cpp) */
 
 JNIEXPORT jlongArray JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeBootStats(JNIEnv *env, jclass cls)
 {
@@ -320,9 +321,9 @@ JNIEXPORT jlongArray JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeBoot
     uint64_t comp = 0, cached = 0;
     if (w64_jit_stats) w64_jit_stats(&comp, &cached);
     uint64_t presents = hp_native_present_count ? hp_native_present_count() : 0;
-    jlong vals[4] = { (jlong)comp, (jlong)cached, (jlong)presents, w64_jit_prepare_total ? (jlong)w64_jit_prepare_total() : 0 };
-    jlongArray out = (*env)->NewLongArray(env, 4);
-    if (out) (*env)->SetLongArrayRegion(env, out, 0, 4, vals);
+    jlong vals[5] = { (jlong)comp, (jlong)cached, (jlong)presents, w64_jit_prepare_total ? (jlong)w64_jit_prepare_total() : 0, hp_fg_made ? (jlong)hp_fg_made() : 0 };
+    jlongArray out = (*env)->NewLongArray(env, 5);
+    if (out) (*env)->SetLongArrayRegion(env, out, 0, 5, vals);
     return out;
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0
+- New, as a test: frame generation (GRAPHICS, "Frame generation"). The game runs at an even 30 and one made picture is shown between each two. It uses Bloodframe by ducvd89 (MIT), the engine of his Bloodborne port. The model, MAKO FG by Eugenio Segala (CC BY-NC 4.0, non-commercial use only), is not in the app: it is downloaded from its author's page when this is turned on. With an own `Lossless.dll` in `Android/media/com.galvan.volvisionmods/`, Lossless Scaling's model is used instead.
+- The FPS meter shows the game's own and the made pictures.
+
 ## v0.1.9
 - The even frame rate is the usual setting now: 60, 48, 40 or 30, whichever the phone can keep up (48 is new, for 120 Hz displays), and it reacts sooner: a sixth of the pictures late instead of a third. A setting of 60 from an older version is changed to it once; 60 and 30 can still be chosen.
 - Speed: calls between translated functions hand over five values in registers and get three back (calls 0 to 15 % faster, usual code 7 %, in the test on an ARM server).

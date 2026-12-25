@@ -966,7 +966,42 @@ replace("src/vulkan/vulkan_loader.cpp",
         "  static PFN_vkGetInstanceProcAddr GetInstanceProcAddr = vkGetInstanceProcAddr;\n"
         "  extern \"C\" void dxvkAndroidSetInstanceProcAddr(void* entry) {\n"
         "    if (entry) GetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(entry);\n"
-        "  }\n")
+        "  }\n"
+        "  extern \"C\" void* hp_vk_entry(void) { return reinterpret_cast<void*>(GetInstanceProcAddr); }\n")
+
+# ---- Frame generation (hp_fg.cpp): the game's picture goes there instead of into the swap chain ---
+shutil.copy2(here / "hp_fg.h", args.output / "src/d3d11/hp_fg.h")
+replace(PH, "    VkResult presentImage();\n",
+        "    VkResult presentImage();\n"
+        "    class HpFrameGen* hpFrames = nullptr;       ///< set for each picture: takes it in place of the swap chain\n")
+replace(PH, "namespace dxvk::vk {\n", "namespace dxvk { class HpFrameGen; }\nnamespace dxvk::vk {\n")
+replace(PH, "    class HpFrameGen* hpFrames", "    dxvk::HpFrameGen* hpFrames")
+replace(PC, '#include "../wsi/wsi_presenter.h"\n', '#include "../wsi/wsi_presenter.h"\n#include "../d3d11/hp_fg.h"\n')
+replace(PC, "  VkResult Presenter::presentImage() {\n",
+        "  VkResult Presenter::presentImage() {\n"
+        "    if (hpFrames) return hpFrames->present();\n")
+replace(SW, '#include "d3d11_swapchain.h"\n', '#include "d3d11_swapchain.h"\n#include "hp_fg.h"\n')
+replace(SW, "      // Presentation semaphores and WSI swap chain image\n"
+            "      vk::PresenterInfo info = m_presenter->info();\n",
+        "      // Presentation semaphores and WSI swap chain image\n"
+        "      vk::PresenterInfo info = m_presenter->info();\n\n"
+        "      m_presenter->hpFrames = hpFrameGen(m_device, info.imageExtent);\n"
+        "      if (m_presenter->hpFrames) {\n"
+        "        m_context->beginRecording(m_device->createCommandList());\n"
+        "        m_presenter->hpFrames->record(m_context.ptr(), m_blitter.ptr(), m_swapImageView);\n"
+        "        m_context->signal(m_frameLatencySignal, m_frameId);\n"
+        "        vk::PresenterSync sync = { m_presenter->hpFrames->waitFor(), m_presenter->hpFrames->done() };\n"
+        "        SubmitPresent(immediateContext, sync, i);\n"
+        "        break;\n"
+        "      }\n")
+replace("src/dxvk/dxvk_adapter.cpp",
+        "    extensionsEnabled.merge(m_extraExtensions);\n",
+        "    extensionsEnabled.merge(m_extraExtensions);\n"
+        "#ifdef __ANDROID__\n"
+        "    if (const char* fg = getenv(\"W64_FG\"); fg && *fg == '1')\n"
+        "      for (const char* e : { \"VK_ANDROID_external_memory_android_hardware_buffer\", \"VK_KHR_external_semaphore_fd\", \"VK_EXT_queue_family_foreign\" })\n"
+        "        if (m_deviceExtensions.supports(e)) extensionsEnabled.add(e);\n"
+        "#endif\n")
 
 # ---- Adreno TBDR & GPU optimization A/B switches + HP_GPU_PROF hardware timestamp profiler ----
 # 1) Full implicit-flush control for ExecuteCommandList / UpdateSubresource* (HP_DXVK_FULL_NO_IFLUSH=1)

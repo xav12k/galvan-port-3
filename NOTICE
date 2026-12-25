@@ -16,6 +16,10 @@ Where parts come from (their own terms and notices stay in force for them)
    MIT License, text in LICENSES/MIT-watch-dogs-android.txt.
  - BelmanteGu (UltraStreetFighterIVPCRecomp): android_perf.c and gpu_boost.c, used with his permission. For other uses of
    these two files ask him.
+ - Bloodframe by Cid (ducvd89), based on lsfg-vk by PancakeTAS: libbloodframe.so, frame generation. MIT License, text in
+   LICENSES/MIT-bloodframe.txt. It holds dxbc from DXVK (zlib), pe-parse (MIT) and volk (MIT).
+   The model it runs is not included: MAKO FG by Eugenio Segala, CC BY-NC 4.0 (non-commercial use only), which the app
+   downloads from its author's page when the player turns frame generation on; or the player's own Lossless Scaling.
  - Cranelift, iced-x86, DXVK-Native, SDL3, libadrenotools, Turnip and others: THIRD_PARTY_NOTICES.md.
  - Launcher fonts Anton and Fira Sans: SIL Open Font License.
 

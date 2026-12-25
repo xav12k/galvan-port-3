@@ -297,6 +297,7 @@ public class Launcher extends Activity {
         sb.append("Launcher Settings: res=").append(p.getString(PREF_RES, defaultRes()))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
           .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "steady" : String.valueOf(p.getInt(PREF_FPS, defaultFps())))
+          .append(" framegen=").append(FrameGen.on(this))
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
           .append(" touch=").append(p.getString(PREF_TOUCH, "auto")).append('\n');
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
@@ -650,7 +651,8 @@ public class Launcher extends Activity {
             o.put("res", "native".equals(res) ? "Native" : res + "p");
             String pre = p.getString(PREF_PRESET, defaultPreset());
             o.put("preset", pre.substring(0, 1).toUpperCase(Locale.ROOT) + pre.substring(1));
-            o.put("fps", p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "STEADY" : p.getInt(PREF_FPS, defaultFps()) + " FPS");
+            o.put("fg", FrameGen.on(this) ? "On · 30 → 60" : "Off");
+            if (FrameGen.on(this)) o.put("fps", "30 → 60"); else o.put("fps", p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "STEADY" : p.getInt(PREF_FPS, defaultFps()) + " FPS");
             String t = p.getString(PREF_TOUCH, "auto");
             o.put("touch", t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1));
             o.put("driver", driverLabel(p));
@@ -692,8 +694,15 @@ public class Launcher extends Activity {
             uiSync(() -> {
                 if ("res".equals(key)) resBtn.performClick();
                 else if ("preset".equals(key)) presetBtn.performClick();
-                else if ("fps".equals(key)) fpsBtn.performClick();
+                else if ("fps".equals(key)) {
+                    if (FrameGen.on(Launcher.this)) js("onStatus(" + JSONObject.quote(getString(R.string.fg_fixed)) + ")");
+                    else fpsBtn.performClick();
+                }
                 else if ("touch".equals(key)) touchBtn.performClick();
+                else if ("fg".equals(key)) FrameGen.toggle(Launcher.this, (text, over) -> {
+                    js("onStatus(" + JSONObject.quote(text) + ")");
+                    if (over) pushState();
+                });
                 else if ("meter".equals(key)) {
                     SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
                     p.edit().putBoolean(PREF_FPSMETER, !p.getBoolean(PREF_FPSMETER, false)).apply();
@@ -871,6 +880,10 @@ public class Launcher extends Activity {
         i.putExtra("res_mode", p.getString(PREF_RES, defaultRes()));
         i.putExtra("gfx_preset", p.getString(PREF_PRESET, defaultPreset()));
         i.putExtra("fps_cap", p.getInt(PREF_FPS, defaultFps()));
+        if (FrameGen.on(this)) {
+            i.putExtra("fg_model", FrameGen.model(this).getAbsolutePath());
+            if (FrameGen.dll(this).isFile()) i.putExtra("fg_dll", FrameGen.dll(this).getAbsolutePath());
+        }
         i.putExtra("touch_mode", p.getString(PREF_TOUCH, "auto"));
         i.putExtra("fps_meter", p.getBoolean(PREF_FPSMETER, false));
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);

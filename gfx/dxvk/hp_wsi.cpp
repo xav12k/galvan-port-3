@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <condition_variable>
@@ -68,6 +70,18 @@ static bool g_screen_fixed = false;
 static std::atomic<uint64_t> g_surface_gen{0};
 static void hp_wsi_notify_gate(void);
 uint64_t hp_wsi_surface_gen(void) { return g_surface_gen.load(std::memory_order_acquire); }
+// The window with a reference of the caller's own, and its size on the screen (its buffers are smaller).
+static int32_t g_view_w = 0, g_view_h = 0;
+ANativeWindow* hp_wsi_window_ref(int32_t* w, int32_t* h) {
+    std::lock_guard<std::mutex> l(g_mu);
+    if (g_window) ANativeWindow_acquire(g_window);
+    int vw = g_view_w, vh = g_view_h;
+    const char* e = getenv("W64_VIEW");
+    if (e && (vw <= 0 || (uint32_t)vw == g_screen_w)) std::sscanf(e, "%dx%d", &vw, &vh);
+    if (w) *w = vw;
+    if (h) *h = vh;
+    return g_window;
+}
 int hp_wsi_has_window(void) { std::lock_guard<std::mutex> l(g_mu); return g_window != nullptr; }
 void hp_wsi_set_screen(uint32_t w, uint32_t h) {
     std::lock_guard<std::mutex> l(g_mu);
@@ -80,6 +94,7 @@ void* hp_wsi_set_window(ANativeWindow* window) {
         if (window == g_window) return g_handle;
         if (window) {
             ANativeWindow_acquire(window);
+            g_view_w = ANativeWindow_getWidth(window); g_view_h = ANativeWindow_getHeight(window);
             if (g_screen_fixed) ANativeWindow_setBuffersGeometry(window, (int32_t)g_screen_w, (int32_t)g_screen_h, 0);
             else { g_screen_w = (uint32_t)ANativeWindow_getWidth(window); g_screen_h = (uint32_t)ANativeWindow_getHeight(window); }
         }

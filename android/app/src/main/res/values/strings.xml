@@ -25,6 +25,13 @@
     <string name="setting_fps">Frame Rate: %1$s</string>
     <string name="fps_30">30 FPS (Cooler / Battery)</string>
     <string name="fps_steady">Steady (60, 48, 40 or 30, always even)</string>
+    <string name="fg_title">Frame generation (test)</string>
+    <string name="fg_ask">The game runs at an even 30 and a made picture is shown between each two: it looks like 60 and the phone stays cooler. Your touch is answered a little later, and fast movement can smear.\n\nIt needs a small model that is not in this app: MAKO FG by Eugenio Segala, licence CC BY-NC 4.0 (non-commercial use only), from huggingface.co. Download it now?</string>
+    <string name="fg_get">Download</string>
+    <string name="fg_getting">Frame generation model: file %1$d of %2$d</string>
+    <string name="fg_on">Frame generation is on</string>
+    <string name="fg_failed">Frame generation: %1$s</string>
+    <string name="fg_fixed">Fixed at 30 → 60 while frame generation is on</string>
     <string name="fps_60">60 FPS (Smooth)</string>
     <string name="setting_driver">Vulkan Driver: %1$s</string>
     <string name="drv_auto">Auto (Turnip on Adreno 6xx, System on 7xx/8xx/Mali)</string>

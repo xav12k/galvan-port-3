@@ -29,13 +29,15 @@ add_library(hp_etc STATIC "${ETCPAK}/ProcessRGB.cpp" "${ETCPAK}/Tables.cpp" "${E
 target_compile_features(hp_etc PRIVATE cxx_std_20)
 target_compile_options(hp_etc PRIVATE -O3 -w -fvisibility=hidden)
 set_property(TARGET hp_etc PROPERTY POSITION_INDEPENDENT_CODE ON)
-add_library(hp_dxvk STATIC ${UTIL} ${CORE} ${D3D11} hp_wsi.cpp hp_bcemu.cpp)
+add_library(hp_dxvk STATIC ${UTIL} ${CORE} ${D3D11} hp_wsi.cpp hp_bcemu.cpp hp_fg.cpp)
 target_include_directories(hp_dxvk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${ETCPAK}")
 target_link_libraries(hp_dxvk PUBLIC hp_etc)
 target_compile_features(hp_dxvk PUBLIC cxx_std_17)
 target_compile_definitions(hp_dxvk PUBLIC DXVK_NATIVE DXVK_PLATFORM_LINUX DXVK_WSI_HP NOMINMAX)
 if(ANDROID)
   target_compile_definitions(hp_dxvk PUBLIC VK_USE_PLATFORM_ANDROID_KHR)
+  # Frame generation: only the header of its C API; the library is loaded when it is turned on (tools/build_android_so.sh)
+  target_include_directories(hp_dxvk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/bloodframe/android")
 endif()
 target_include_directories(hp_dxvk PUBLIC "${DXVK_SOURCE}" "${DXVK_SOURCE}/include" "${S}/util"
   "${DXVK_SOURCE}/include/native" "${DXVK_SOURCE}/include/native/windows"

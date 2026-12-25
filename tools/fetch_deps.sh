@@ -56,4 +56,13 @@ if [ ! -d etcpak/.git ]; then
   git -C etcpak checkout -q FETCH_HEAD
 fi
 
+# Frame generation: Bloodframe (MIT; no model is in it), with its two libraries
+if [ ! -d bloodframe/.git ]; then
+  echo "fetch bloodframe"
+  git init -q bloodframe
+  git -C bloodframe fetch -q --depth 1 https://github.com/ducvd89/bloodframe 2eff8c871a7dadc59dc42afd2ebaac9b6c4def79
+  git -C bloodframe checkout -q FETCH_HEAD
+  git -C bloodframe submodule update -q --init --depth 1 thirdparty/pe-parse thirdparty/volk
+fi
+
 echo "third_party ready"
