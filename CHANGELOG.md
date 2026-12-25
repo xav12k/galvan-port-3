@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.3
+- The graphics driver stopped while the city was drawn (Turnip on an Adreno 725). On Adreno 7xx and 8xx Turnip now draws straight to memory instead of in tiles. If the driver stops all the same, the next start leaves out one more of its shortcuts by itself. The log says whose work stopped the chip and which addresses it could not reach.
+- Balanced and High with frame generation: a sixth less 3D scale, because the made pictures need the graphics chip too (it was full, and every third made picture came too late).
+- Low and Balanced: the glow around lights is computed at half the size, and the light in smoke with fewer steps.
+
 ## v0.2.2
 - The render thread no longer waits for the graphics chip's "is it hidden?" answers of the picture just before, but takes those from one picture earlier (`r.NumBufferedOcclusionQueries=2`, as Unreal does on phones).
 - The log names the cause of late pictures (`[late]`): which threads worked, and what was compiled, translated, loaded or waited for; every 30 s a summary with all causes.

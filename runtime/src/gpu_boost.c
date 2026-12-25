@@ -45,6 +45,14 @@ struct kgsl_gpu_cmd { unsigned long long flags, cmdlist; unsigned int cmdsize, n
 struct kgsl_pc_get { unsigned int groupid, countable, offset, offset_hi, pad; };
 #define KGSL_IOC_TYPE 0x09
 #define IOCTL_KGSL_DRAWCTXT_CREATE _IOWR(KGSL_IOC_TYPE, 0x13, struct kgsl_ctx_create)
+/* why the driver stopped: whose work it was, and which addresses the chip could not reach (gpu_kgsl_faults) */
+struct kgsl_pagefault { uint64_t addr, reserved[2]; uint32_t type, pad; };
+struct kgsl_fault { uint64_t list; uint32_t type, count, size, pad; };
+struct kgsl_fault_report { uint64_t list; uint32_t n, size, context_id, pad; };
+#define IOCTL_KGSL_GETPROPERTY _IOWR(KGSL_IOC_TYPE, 0x2, struct kgsl_prop)
+#define IOCTL_KGSL_GET_FAULT_REPORT _IOWR(KGSL_IOC_TYPE, 0x5E, struct kgsl_fault_report)
+#define KGSL_PROP_GPU_RESET_STAT 0x9
+#define KGSL_CONTEXT_FAULT_INFO 0x40000000u
 #define IOCTL_KGSL_SETPROPERTY _IOW(KGSL_IOC_TYPE, 0x32, struct kgsl_prop)
 #define IOCTL_KGSL_GPUMEM_ALLOC_ID _IOWR(KGSL_IOC_TYPE, 0x34, struct kgsl_alloc_id)
 #define IOCTL_KGSL_PERFCOUNTER_GET _IOWR(KGSL_IOC_TYPE, 0x38, struct kgsl_pc_get)
@@ -182,7 +190,7 @@ void gpu_kgsl_faster(void) {
     } else if (hold < 2) hold = 2;
 }
 /* The kernel keeps a context's constraint until it is taken back (0.1.3 only left out the flag: the clock stayed). */
-static struct { unsigned id; int max; } ctxs[8];
+static struct { unsigned id; int max, fd; } ctxs[8];
 static void constrain_ctx(int fd, unsigned id, int max) {
     struct kgsl_constraint_pwrlevel lvl = {KGSL_CONSTRAINT_PWR_MAX};
     struct kgsl_constraint c = {max ? KGSL_CONSTRAINT_PWRLEVEL : 0, id, max ? &lvl : NULL, max ? sizeof lvl : 0};
@@ -193,13 +201,21 @@ static void constrain_ctx(int fd, unsigned id, int max) {
 }
 static int hook_ioctl(int fd, unsigned long req, void *arg) {
     unsigned nr = (unsigned)(req & 0xFFFF);
-    if (arg && nr == 0x0913) ((struct kgsl_ctx_create *)arg)->flags |= KGSL_CONTEXT_PWR_CONSTRAINT;   /* DRAWCTXT_CREATE */
+    unsigned asked = 0;
+    if (arg && nr == 0x0913) {                          /* DRAWCTXT_CREATE */
+        asked = ((struct kgsl_ctx_create *)arg)->flags;
+        ((struct kgsl_ctx_create *)arg)->flags = asked | KGSL_CONTEXT_PWR_CONSTRAINT | KGSL_CONTEXT_FAULT_INFO;
+    }
     if (arg && nr == 0x094A && want_max) ((struct kgsl_gpu_cmd *)arg)->flags |= KGSL_CMDBATCH_PWR_CONSTRAINT;     /* GPU_COMMAND */
     if (arg && nr == 0x094A) {
         unsigned id = ((struct kgsl_gpu_cmd *)arg)->context_id;
         for (int i = 0; i < 8; i++) if (ctxs[i].id == id && id && ctxs[i].max != want_max) { ctxs[i].max = want_max; constrain_ctx(fd, id, ctxs[i].max); }
     }
     int r = real_ioctl(fd, req, arg);
+    if (r < 0 && arg && nr == 0x0913 && errno == EINVAL) {        /* a kernel that does not know the list of faults */
+        ((struct kgsl_ctx_create *)arg)->flags = asked | KGSL_CONTEXT_PWR_CONSTRAINT;
+        r = real_ioctl(fd, req, arg);
+    }
     if (r < 0 && nr == 0x094A) {
         int e = errno;
         static int told;
@@ -210,7 +226,7 @@ static int hook_ioctl(int fd, unsigned long req, void *arg) {
         unsigned id = ((struct kgsl_ctx_create *)arg)->id;
         int k = 0;
         for (int i = 0; i < 8; i++) if (ctxs[i].id == id) { k = i; break; } else if (!ctxs[i].id) k = i;
-        ctxs[k].id = id; ctxs[k].max = 1;
+        ctxs[k].id = id; ctxs[k].max = 1; ctxs[k].fd = fd;
         struct kgsl_constraint_pwrlevel lvl = {KGSL_CONSTRAINT_PWR_MAX};
         struct kgsl_constraint c = {KGSL_CONSTRAINT_PWRLEVEL, ((struct kgsl_ctx_create *)arg)->id, &lvl, sizeof lvl};
         struct kgsl_prop p = {KGSL_PROP_PWR_CONSTRAINT, &c, sizeof c};
@@ -218,6 +234,35 @@ static int hook_ioctl(int fd, unsigned long req, void *arg) {
         if (hooked_ctx++ < 4) w64_log("[perf] kgsl hook: driver context %u with the power constraint (%s)", c.context_id, e ? "refused" : "max level");
     }
     return r;
+}
+/* The driver has stopped: what the kernel knows about it, for each of the driver's contexts. */
+void gpu_kgsl_faults(void);
+void gpu_kgsl_faults(void) {
+    static const char *const why[] = { "not touched", "its work stopped the chip", "stopped by the work of another", "stopped, not known by whom" };
+    for (int i = 0; i < 8 && real_ioctl; i++) {
+        if (!ctxs[i].id) continue;
+        unsigned v = ctxs[i].id;
+        struct kgsl_prop p = { KGSL_PROP_GPU_RESET_STAT, &v, sizeof v };
+        int e = real_ioctl(ctxs[i].fd, IOCTL_KGSL_GETPROPERTY, &p);
+        w64_log("[gpu] driver context %u: %s", ctxs[i].id, e ? "no answer" : v < 4 ? why[v] : "?");
+        struct kgsl_fault f[4];
+        struct kgsl_fault_report r = { 0, 0, 0, ctxs[i].id, 0 };
+        memset(f, 0, sizeof f);
+        if (real_ioctl(ctxs[i].fd, IOCTL_KGSL_GET_FAULT_REPORT, &r) || !r.n) { w64_log("[gpu]   no bad addresses reported"); continue; }
+        if (r.n > 4) r.n = 4;
+        r.list = (uintptr_t)f; r.size = sizeof f[0];
+        if (real_ioctl(ctxs[i].fd, IOCTL_KGSL_GET_FAULT_REPORT, &r)) continue;
+        static struct kgsl_pagefault pf[4][16];
+        for (unsigned k = 0; k < r.n && k < 4; k++) {
+            if (f[k].count > 16) f[k].count = 16;
+            f[k].list = (uintptr_t)pf[k]; f[k].size = sizeof pf[0][0];
+        }
+        if (real_ioctl(ctxs[i].fd, IOCTL_KGSL_GET_FAULT_REPORT, &r)) continue;
+        for (unsigned k = 0; k < r.n && k < 4; k++)
+            for (unsigned j = 0; f[k].type == 1 && j < f[k].count && j < 16; j++)
+                w64_log("[gpu]   bad address %#llx:%s%s%s%s", (unsigned long long)pf[k][j].addr, pf[k][j].type & 1 ? " read" : "", pf[k][j].type & 2 ? " written" : "",
+                        pf[k][j].type & 4 ? ", no memory there" : "", pf[k][j].type & 8 ? ", not allowed" : "");
+    }
 }
 static int patch_lib(struct dl_phdr_info *info, size_t size, void *data) {
     (void)size;
@@ -287,4 +332,6 @@ extern volatile int usf_gpu_busy;
 void gpu_kgsl_busy(int busy) { usf_gpu_busy = busy; }
 void gpu_kgsl_faster(void);
 void gpu_kgsl_faster(void) {}
+void gpu_kgsl_faults(void);
+void gpu_kgsl_faults(void) {}
 #endif

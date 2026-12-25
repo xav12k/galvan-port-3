@@ -23,6 +23,39 @@
 #endif
 
 extern "C" void dxvkAndroidSetInstanceProcAddr(void* entry);
+extern "C" void w64_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+extern "C" char w64_userdir[];
+
+/* Turnip's ways of drawing (TU_DEBUG). It stopped three times on an Adreno 725 during play, the last time while the
+ * city's 494 objects went into 6 pictures. Usually it sorts the triangles into tiles and draws those in the chip's own small memory;
+ * "sysmem" draws straight to the phone's memory: no sorting pass, no lists that can become too long, nothing to save when Android's
+ * own drawing cuts in. If the driver stops all the same, the next starts leave out one more thing each. */
+static const char* const g_ways[] = { "", "sysmem", "sysmem,nolrz", "sysmem,nolrz,noubwc" };
+static int g_way = -1;
+static std::string g_wayDriver;
+static std::string wayFile() { return std::string(w64_userdir) + "/turnip_way.txt"; }
+static void chooseWay(const std::string& gpu, const std::string& driver) {
+    if (std::getenv("TU_DEBUG")) return;
+    size_t p = gpu.find_first_of("0123456789");
+    const int first = p != std::string::npos && (gpu[p] == '7' || gpu[p] == '8') ? 1 : 0;   /* (a small 6xx is faster with tiles) */
+    int from = first;
+    if (FILE* f = std::fopen(wayFile().c_str(), "r")) {
+        char name[512] = ""; int n = 0;
+        if (std::fscanf(f, "%d %511[^\n]", &n, name) == 2 && driver == name && n > first && n < 4) from = n;
+        std::fclose(f);
+    }
+    g_way = from; g_wayDriver = driver;
+    if (*g_ways[g_way]) setenv("TU_DEBUG", g_ways[g_way], 1);
+    w64_log("[gpu] Turnip's way of drawing: %s", *g_ways[g_way] ? g_ways[g_way] : "its own choice");
+}
+extern "C" void wdDriverStopped(void) {
+    if (g_way < 0 || g_way >= 3) return;
+    if (FILE* f = std::fopen(wayFile().c_str(), "w")) {
+        std::fprintf(f, "%d %s\n", g_way + 1, g_wayDriver.c_str());
+        std::fclose(f);
+        w64_log("[gpu] next start with: %s", g_ways[g_way + 1]);
+    }
+}
 
 static char g_vk_summary[256] = "Vulkan driver: System (default)";
 static char g_vk_gpu[128] = "unknown";
@@ -183,6 +216,7 @@ extern "C" void wdLoadCustomVulkanDriver(const char* tempDir) {
     }
 
     if (!drvDir.empty() && drvDir.back() != '/') drvDir += '/';
+    chooseWay(detectedGpu, drvDir + drvLib);
     void* h = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM,
         tempDir && *tempDir ? tempDir : nullptr, hooks.c_str(), drvDir.c_str(), drvLib.c_str(), nullptr, nullptr);
     if (!h && isCustom) {

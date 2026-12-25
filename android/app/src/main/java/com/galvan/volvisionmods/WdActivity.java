@@ -145,10 +145,13 @@ public class WdActivity extends SDLActivity {
      * settings from its command line). The heavy Unreal 5 parts are off in every preset: Lumen, virtual shadow maps,
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
-    static void writeEngineIni(File user, String preset, boolean small, int fps, int mali) {
+    static void writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
         int scale = low ? 60 : high ? 100 : 80;
         if (mali == Gpu.WEAK) scale = low ? 50 : high ? 80 : 65;
+        /* Frame generation needs time on the graphics chip as well (0.2.2's log: Balanced with it 96 % busy, every third
+         * made picture too late) */
+        if (made && !low) scale = scale * 5 / 6;
         if (small) scale = scale * 3 / 4;
         String[] all = {
             "r.DynamicGlobalIlluminationMethod=0", "r.ReflectionMethod=0", "r.Lumen.DiffuseIndirect.Allow=0", "r.Lumen.Reflections.Allow=0",
@@ -160,6 +163,8 @@ public class WdActivity extends SDLActivity {
              * takes the answers from one picture earlier, as Unreal does on phones. */
             "r.NumBufferedOcclusionQueries=2",
             "r.NIS.Enable=" + (high ? 1 : 0), "r.NIS.Upscaling=" + (high ? 1 : 0), "r.Upscale.Quality=3",
+            /* The glow around lights is a Fourier transform here, 2 to 3 ms of every picture: at half the size nobody sees it. */
+            "r.Bloom.ScreenPercentage=" + (high ? 50 : 25), "r.TranslucencyLightingVolumeDim=" + (high ? 64 : 32),
             "r.VSync=0", "r.FinishCurrentFrame=0", "r.MotionBlurQuality=0", "r.DepthOfFieldQuality=0", "r.LightShaftQuality=0",
             "r.AntiAliasingMethod=" + (low ? 1 : 2), "r.ScreenPercentage=" + scale, "t.MaxFPS=" + fps,
             "r.VolumetricFog=" + (high ? 1 : 0), "r.VolumetricCloud=" + (low ? 0 : 1),
@@ -319,7 +324,7 @@ public class WdActivity extends SDLActivity {
         String gpu = Gpu.name(this);
         int mali = Gpu.mali(gpu);
         nativeSetenv("W64_GPU_KIND", (mali == Gpu.NOT_MALI ? "not a Mali" : mali == Gpu.WEAK ? "small Mali" : mali == Gpu.MID ? "middle Mali" : "large Mali") + " (" + gpu + ")");
-        writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali);
+        writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null);
         String args = "-dx11 -nosplash -nomoviestartup";
         nativeSetenv("W64_ARGS", args);
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));

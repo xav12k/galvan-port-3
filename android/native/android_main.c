@@ -88,6 +88,8 @@ void hp_gpu_lost(void)
     w64_log("[gpu] the graphics driver has stopped (device lost): the game ends");
     extern void hp_trace_report(void) __attribute__((weak));
     if (hp_trace_report) hp_trace_report();
+    { void gpu_kgsl_faults(void); gpu_kgsl_faults(); }
+    { extern void wdDriverStopped(void); wdDriverStopped(); }   /* the next start: a step more careful (vk_driver.cpp) */
     char p[1200];
     snprintf(p, sizeof p, "%s/gpu_stopped.txt", w64_userdir);
     FILE *f = fopen(p, "w");
