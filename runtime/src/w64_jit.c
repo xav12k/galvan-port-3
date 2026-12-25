@@ -350,6 +350,7 @@ int w64_jit_setup(const char *userdir)
     }
     w64_jit_prepare();
     boxes_in_groups();
+    { void look_start(void); look_start(); }          /* game_look.c */
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (%d PE images, %llu cached functions from %s)",

@@ -130,6 +130,7 @@ void w64_host_path(const char *win, char *out, size_t cap)
         }
     }
     snprintf(out, cap, "%s", tmp);
+    { void look_path(const char *); look_path(out); }     /* game_look.c */
 }
 
 static void host_path_w(const uint16_t *wn, char *out, size_t cap)
@@ -293,6 +294,7 @@ static uint64_t open_file(const char *path, uint32_t access, uint32_t disp, uint
     if (of & O_CREAT) mkdirs_for(path);
     int fd = open(path, of | O_CLOEXEC, 0666);
     if (fd < 0 && (of & O_ACCMODE) == O_RDWR && errno == EACCES) fd = open(path, (of & ~O_ACCMODE) | O_RDONLY | O_CLOEXEC, 0666);
+    if (strstr(path, "SaveGames")) { void look_opened(const char *, int, int); int e = errno; look_opened(path, fd, e); errno = e; }
     if (fd < 0) { w64_set_last_error(errno_to_win(errno)); return INVALID_HANDLE; }
     fobj_t *o = calloc(1, sizeof *o); o->fd = fd; snprintf(o->path, sizeof o->path, "%s", path);
     w64_set_last_error(exists && (disp == 2 || disp == 4) ? ERROR_ALREADY_EXISTS : 0);

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.4
+- The game did not save on the phone ("Continue" began from the start). The log now says what the game asks of its save files and why it cancels a save (`[save]`). A save that is cancelled three times in a row because levels are still being loaded goes through.
+- Test version: the game's own variables for saving, aliens and crystals are written to `saves/game_look.txt` after two and after four minutes.
+
 ## v0.2.3
 - The graphics driver stopped while the city was drawn (Turnip on an Adreno 725). On Adreno 7xx and 8xx Turnip now draws straight to memory instead of in tiles. If the driver stops all the same, the next start leaves out one more of its shortcuts by itself. The log says whose work stopped the chip and which addresses it could not reach.
 - Balanced and High with frame generation: a sixth less 3D scale, because the made pictures need the graphics chip too (it was full, and every third made picture came too late).
