@@ -25,4 +25,9 @@ for seed in ${SEEDS:-1 2 3}; do for o in O2 O1; do
   done
   echo "== the same from the file"
   SE64_JIT_OPT=15 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache | tail -2
+  echo "== after an update: the file of an older version is there"
+  f=$(ls $W/cache/wdjit-v2-*.bin); g=$(echo "$f" | sed 's/wdjit-v2-/wdjit-v1-/; s/-o[0-9]*-/-/')
+  mv "$f" "$g"; printf '\1' | dd of="$g" bs=1 seek=8 conv=notrunc status=none
+  SE64_JIT_OPT=15 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache > $W/log 2>&1 || { cat $W/log; exit 1; }
+  grep -E "again|WRONG|translated|right" $W/log; ls $W/cache; [ ! -e "$g" ]
 done; done
