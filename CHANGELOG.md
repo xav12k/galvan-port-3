@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.2.5
+- A small keyboard button at the top opens a bar for typing into the game's own text boxes: Z (the game's console), type the text, Enter, delete.
+
 ## v0.2.4
 - The game did not save on the phone ("Continue" began from the start). The log now says what the game asks of its save files and why it cancels a save (`[save]`). A save that is cancelled three times in a row because levels are still being loaded goes through.
 - Test version: the game's own variables for saving, aliens and crystals are written to `saves/game_look.txt` after two and after four minutes.

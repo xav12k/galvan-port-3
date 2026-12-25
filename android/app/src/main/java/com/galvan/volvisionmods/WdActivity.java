@@ -226,6 +226,77 @@ public class WdActivity extends SDLActivity {
     static native void nativeTap(float x, float y);
     static native void nativeLook(float dx, float dy);
     static native void nativeKey(int vk, boolean down);
+    static native void nativeType(String text);
+
+    /* ---- typing: a bar at the top for the game's own text boxes (its console opens with Z) ---- */
+    private LinearLayout typeBar;
+    private android.widget.EditText typeText;
+    private void press(int vk) {
+        nativeKey(vk, true);
+        bootHandler.postDelayed(() -> nativeKey(vk, false), 90);
+    }
+    private TextView typeButton(String label, Runnable does) {
+        float d = getResources().getDisplayMetrics().density;
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(13f);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Math.round(13 * d), 0, Math.round(13 * d), 0);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF1E3A16); g.setCornerRadius(9 * d); g.setStroke(Math.max(1, Math.round(1.4f * d)), 0xFF41C41F);
+        t.setBackground(g);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(40 * d));
+        p.leftMargin = Math.round(6 * d);
+        t.setLayoutParams(p);
+        t.setOnClickListener(v -> does.run());
+        return t;
+    }
+    /** the keyboard button: opens the bar, or closes it */
+    void typing() {
+        if (mLayout == null) return;
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        SharedPreferences prefs = getSharedPreferences(Launcher.PREFS, MODE_PRIVATE);
+        if (typeBar != null) {
+            prefs.edit().putString("typed", typeText.getText().toString()).apply();
+            im.hideSoftInputFromWindow(typeText.getWindowToken(), 0);
+            mLayout.removeView(typeBar);
+            typeBar = null; typeText = null;
+            if (mSurface != null) mSurface.requestFocus();
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            return;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);     // the picture keeps its size
+        typeBar = new LinearLayout(this);
+        typeBar.setGravity(Gravity.CENTER_VERTICAL);
+        typeBar.setPadding(Math.round(8 * d), Math.round(6 * d), Math.round(8 * d), Math.round(6 * d));
+        typeBar.setBackgroundColor(0xF0101410);
+        typeBar.setClickable(true);
+        typeText = new android.widget.EditText(this);
+        typeText.setSingleLine(true);
+        /* no corrections, no capital at the start: a code goes in as it is */
+        typeText.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        typeText.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN | android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        typeText.setTextColor(Color.WHITE);
+        typeText.setHintTextColor(0xFF9AA59A);
+        typeText.setTextSize(15f);
+        typeText.setHint(R.string.type_hint);
+        typeText.setText(prefs.getString("typed", ""));
+        typeText.setSelection(typeText.getText().length());
+        typeBar.addView(typeButton("Z", () -> press('Z')));
+        typeBar.addView(typeText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        typeBar.addView(typeButton("TYPE IT", () -> nativeType(typeText.getText().toString())));
+        typeBar.addView(typeButton("ENTER", () -> press(0x0D)));
+        typeBar.addView(typeButton("DEL", () -> press(0x08)));
+        typeBar.addView(typeButton("\u2715", this::typing));
+        RelativeLayout.LayoutParams p = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        mLayout.addView(typeBar, p);
+    }
     static native long[] nativeBootStats();
 
     @Override protected void onCreate(Bundle b) {
@@ -384,6 +455,7 @@ public class WdActivity extends SDLActivity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int kc = event.getKeyCode();
         if (kc == KeyEvent.KEYCODE_BACK) {
+            if (typeBar != null) { if (event.getAction() == KeyEvent.ACTION_UP) typing(); return true; }
             if (event.getAction() == KeyEvent.ACTION_DOWN) nativeKey(0x1B /* VK_ESCAPE */, true);
             else if (event.getAction() == KeyEvent.ACTION_UP) nativeKey(0x1B /* VK_ESCAPE */, false);
             return true;

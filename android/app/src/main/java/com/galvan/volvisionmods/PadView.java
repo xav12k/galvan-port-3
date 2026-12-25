@@ -36,7 +36,7 @@ public class PadView extends View {
         KEY | 'G', KEY | 'T', KEY | '1', KEY | '2', KEY | '3', KEY | '4', KEY | 0x1B };
     private static String bindName(int b) { for (int i = 0; i < BINDS.length; i++) if (BINDS[i] == b) return BIND_NAMES[i]; return "?"; }
 
-    private static final int USE = 0, MINUS = 1, STAR = 2, MENU = 3, LOCK = 4, JUMP = 5, ATTACK = 6, ABILITY = 7, TRANSFORM = 8, DODGE = 9, RUN = 10, PADKEY = 11, ABILITY2 = 12;
+    private static final int USE = 0, MINUS = 1, STAR = 2, MENU = 3, LOCK = 4, JUMP = 5, ATTACK = 6, ABILITY = 7, TRANSFORM = 8, DODGE = 9, RUN = 10, PADKEY = 11, ABILITY2 = 12, KEYS = 13;
     private static final class Btn {
         final String label; final int icon, bind0; final float px, py, pr;      // place in the 1088 x 540 design
         int bind; float cx, cy, r; Shader glass; Path gloss;                     // round ones
@@ -47,6 +47,7 @@ public class PadView extends View {
 
     private final Btn[] round = {
         new Btn("USE", USE, Y, 81, 109, 36), new Btn("", MINUS, BACK, 470, 40, 21), new Btn("", STAR, 0, 544, 40, 24), new Btn("", MENU, START, 618, 40, 21),
+        new Btn("", KEYS, 0, 686, 40, 21),
         new Btn("LOCK ON", LOCK, RS, 885, 74, 34), new Btn("JUMP", JUMP, A, 990, 174, 54), new Btn("ATTACK", ATTACK, X, 868, 264, 61),
         new Btn("ABILITY", ABILITY, LT, 1007, 295, 44), new Btn("ABILITY 2", ABILITY2, Y, 777, 190, 40),
         new Btn("TRANSFORM", TRANSFORM, RB, 765, 384, 59),
@@ -297,6 +298,13 @@ public class PadView extends View {
             break;
         case MINUS: iy = cy; bone(cv, 0.24f, -0.7f, 0f, 0.7f, 0f); break;
         case MENU: iy = cy; for (int i = -1; i < 2; i++) bone(cv, 0.2f, -0.78f, i * 0.58f, 0.78f, i * 0.58f); break;
+        case KEYS: {                                             // a keyboard
+            iy = cy; stroke.setStrokeWidth(0.14f * is);
+            cv.drawRoundRect(ix - 0.98f * is, iy - 0.66f * is, ix + 0.98f * is, iy + 0.66f * is, 0.2f * is, 0.2f * is, stroke);
+            for (int i = 0; i < 4; i++) { dot(cv, -0.6f + i * 0.4f, -0.28f, 0.1f); dot(cv, -0.6f + i * 0.4f, 0.04f, 0.1f); }
+            bone(cv, 0.15f, -0.4f, 0.36f, 0.4f, 0.36f);
+            break;
+        }
         case STAR: {
             float[] p = new float[20];
             iy = cy;
@@ -333,7 +341,7 @@ public class PadView extends View {
             stroke.setColor(0xFFD8D8DC); stroke.setAlpha(120); stroke.setStrokeWidth(k * 1.8f); cv.drawArc(tmp, 62, 56, false, stroke);
         }
         picture(cv, b.icon, b.cx, b.cy, b.r, b.icon == STAR ? (full || edit ? LIME : GREEN) : down ? Color.WHITE : ICON);
-        if (edit && b.icon != STAR) word(cv, (small ? "" : b.label + ": ") + bindName(b.bind), b.cx, b.cy + b.r * 1.26f, k * 12f, LINE);
+        if (edit && b.icon != STAR && b.icon != KEYS) word(cv, (small ? "" : b.label + ": ") + bindName(b.bind), b.cx, b.cy + b.r * 1.26f, k * 12f, LINE);
         else if (!small) word(cv, b.label, b.cx, b.cy + b.r * 1.26f, k * Math.max(9.5f, b.r / k * 0.25f), 0xFFF2F2F2);
     }
 
@@ -434,7 +442,7 @@ public class PadView extends View {
             dress(drag);
         } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && drag != null) {
             if (dragged) prefs.edit().putFloat("pad_x_" + drag.icon, drag.cx / getWidth()).putFloat("pad_y_" + drag.icon, drag.cy / getHeight()).apply();
-            else if (a == MotionEvent.ACTION_UP) pick = drag;
+            else if (a == MotionEvent.ACTION_UP && drag.icon != KEYS) pick = drag;
             drag = null;
         }
         invalidate();
@@ -495,6 +503,7 @@ public class PadView extends View {
             owner.remove(id);
             if (h != null) {
                 if (h.icon == STAR) { removeCallbacks(holdStar); full = !full; }
+                if (h.icon == KEYS && getContext() instanceof WdActivity) ((WdActivity) getContext()).typing();
                 if ((h.bind & KEY) != 0 && !isDown(h)) WdActivity.nativeKey(h.bind & 0xFF, false);
             }
             Stick s = id == left.id ? left : id == right.id ? right : null;

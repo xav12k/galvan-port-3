@@ -337,6 +337,30 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeKey(JNIEnv
     if (vk) w64_user32_key((int)vk, down ? 1 : 0);
 }
 
+/* A text for the game's own text box, as if it were typed: one character every 35 ms. */
+static void *type_thread(void *arg)
+{
+    uint16_t *t = arg;
+    for (int i = 0; t[i]; i++) {
+        w64_user32_post_input(0x0102 /* WM_CHAR */, t[i], 1);
+        usleep(35000);
+    }
+    free(t);
+    return NULL;
+}
+JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeType(JNIEnv *env, jclass cls, jstring text)
+{
+    (void)cls;
+    jsize n = text ? (*env)->GetStringLength(env, text) : 0;
+    if (n <= 0 || n > 400) return;
+    uint16_t *t = calloc((size_t)n + 1, 2);
+    if (!t) return;
+    (*env)->GetStringRegion(env, text, 0, n, (jchar *)t);
+    pthread_t th;
+    if (pthread_create(&th, NULL, type_thread, t) == 0) pthread_detach(th); else free(t);
+    w64_log("[android] %d characters typed", (int)n);
+}
+
 static int vk_from_scancode(int sc)
 {
     if (sc >= 4 && sc <= 29) return 'A' + (sc - 4);

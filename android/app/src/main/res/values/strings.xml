@@ -75,6 +75,7 @@
     <string name="imp_pack_incomplete">The data pack is incomplete (missing Galvan-Win64-Shipping.exe, tbb12.dll or Galvan-Windows.pak).</string>
     <string name="imp_pack_done">Data pack extracted: %1$.2f GB.</string>
     <string name="imp_zip_eof">unexpected end of ZIP file</string>
+    <string name="type_hint">Text or code</string>
     <string name="gpu_stopped_title">The graphics driver stopped</string>
     <string name="gpu_stopped">The game had to close. Please start it again. If this happens often, choose the other graphics driver and send the log.</string>
     <string name="imp_zip_too_small">file too small for ZIP</string>
