@@ -286,7 +286,7 @@ public class Launcher extends Activity {
         boolean hasAot = WdActivity.hasBundledAot(this);
         sb.append("App: v").append(BuildConfig.VERSION_NAME)
           .append(" (code ").append(BuildConfig.VERSION_CODE)
-          .append(hasAot ? ", ARM64 AOT + Lazy JIT wdjit-v1" : (BuildConfig.LAZY_JIT ? ", Lazy JIT wdjit-v1" : ", AOT")).append(")\n");
+          .append(hasAot ? ", ARM64 AOT + Lazy JIT wdjit-v2" : (BuildConfig.LAZY_JIT ? ", Lazy JIT wdjit-v2" : ", AOT")).append(")\n");
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
           .append(" (Android ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT);
         if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null && !Build.SOC_MODEL.isEmpty()) {

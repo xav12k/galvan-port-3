@@ -28,7 +28,8 @@ static void ul(void) { __atomic_store_n(&busy, 0, __ATOMIC_RELEASE); }
 
 unsigned usf_unaligned_patched;                          /* for the log */
 
-/* The page stays executable all the time: other threads may be in it. When the system does not allow that, nothing changes
+/* The page stays executable all the time: other threads may be in it. (GALVAN 0.1.5 stopped when two threads came to one
+ * place together: the second found the new instruction, which it did not know.) When the system does not allow that, nothing changes
  * and the instruction comes here again. */
 static void patch(uint32_t *at, uint32_t ins) {
     uintptr_t ps = (uintptr_t)sysconf(_SC_PAGESIZE), pg = (uintptr_t)at & ~(ps - 1);
@@ -156,6 +157,14 @@ int usf_unaligned_fault(void *ucontext) {
         memcpy(p, &n, z);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         patch((uint32_t *)(uintptr_t)uc->uc_mcontext.pc, (i & 0xC00003FFu) | 0x39000000u);          /* str */
+    } else if ((i & 0x3FFFFC00u) == 0x39400000u) {            /* ldr, str: another thread came here at the same time and has */
+        memcpy(&old, p, z);                                   /* replaced the instruction already (patch) */
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        SET(rt, old);
+    } else if ((i & 0x3FFFFC00u) == 0x39000000u) {
+        n = X(rt);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        memcpy(p, &n, z);
     } else return 0;
     uc->uc_mcontext.pc += 4;
     return 1;

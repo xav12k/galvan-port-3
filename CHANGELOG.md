@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.6
+- Fixed: the game stopped during loading when two threads read at the same odd address at the same moment.
+- Tests for the translated code with eight threads at once.
+
 ## v0.1.5
 - Speed: the game's functions are cut into several pieces by Microsoft's compiler (193,875 such cuts in GALVAN); the translator took each piece for a function of its own and left the translated code at every cut. They are one function now.
 - Speed: calls between game functions, calls through pointers and jumps to other functions go straight there; `switch` jumps stay inside the function; only changed registers are saved; the function's own memory is read and written without waiting.

@@ -545,7 +545,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     w64_log("[diag] GPU: %s", wdGetDetectedGpu());
     w64_log("[diag] Settings for: %s", getenv("W64_GPU_KIND") ? getenv("W64_GPU_KIND") : "?");
     w64_log("[diag] %s", wdGetVulkanDriverSummary());
-    w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | JIT: wdjit-v1", g_sw, g_sh, preset, fps_cap);
+    w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | JIT: wdjit-v2", g_sw, g_sh, preset, fps_cap);
     w64_log("[diag] Game: %s | User: %s | Saves: %s", w64_gamedir, w64_userdir,
             getenv("W64_SAVEDIR") ? getenv("W64_SAVEDIR") : "(default)");
     {
@@ -553,7 +553,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
         snprintf(diagp, sizeof diagp, "%s/last_diag.txt", w64_userdir);
         FILE *df = fopen(diagp, "w");
         if (df) {
-            fprintf(df, "GPU: %s\n%s\nRender: %dx%d | Preset: %s | FPS: %d | JIT: wdjit-v1\n",
+            fprintf(df, "GPU: %s\n%s\nRender: %dx%d | Preset: %s | FPS: %d | JIT: wdjit-v2\n",
                     wdGetDetectedGpu(), wdGetVulkanDriverSummary(), g_sw, g_sh, preset, fps_cap);
             fclose(df);
         }
