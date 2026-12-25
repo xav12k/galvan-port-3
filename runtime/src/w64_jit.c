@@ -31,6 +31,7 @@ typedef struct {
 typedef struct SeCpu SeCpu;
 typedef int32_t (*SeDispatchFn64)(SeCpu *, uint64_t);
 typedef int32_t (*SeNtFn64)(SeCpu *);
+int32_t w64_jit_enter(SeCpu *, SeNtFn64);             /* never call one directly: it wants some registers too */
 typedef int32_t (*SeCpuidFn64)(void *, uint32_t, uint32_t, uint32_t *);
 typedef int32_t (*SeXgetbvFn64)(void *, uint32_t, uint64_t *);
 
@@ -265,7 +266,7 @@ static int32_t w64_jit_eh_call(SeCpu *sc, uint64_t func_va, SeNtFn64 func)
     es3_eh_push(&ef, func_va, &jb);
     for (;;) {
         if (_setjmp(jb) == 0) {
-            int32_t rc = resume_pc ? w64_jit_call_raw(sc, resume_pc) : func(sc);
+            int32_t rc = resume_pc ? w64_jit_call_raw(sc, resume_pc) : w64_jit_enter(sc, func);
             es3_eh_pop(&ef);
             return rc;
         }

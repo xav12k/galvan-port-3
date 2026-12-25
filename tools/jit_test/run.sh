@@ -18,17 +18,17 @@ clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunalig
 T=$(ls ../../jit/target/release/examples/jit_test)
 rm -rf $W/cache; mkdir -p $W/cache; timeout 300 $T $W/t1O2.exe $W/ref1.so $W/cache faults
 for seed in ${SEEDS:-1 2 3}; do for o in O2 O1; do
-  for opt in 0 1 2 4 8 15; do
-    [ $seed$o = 1O2 ] || [ $opt = 15 ] || continue
+  for opt in 0 1 2 4 8 15 18 34 63; do
+    [ $seed$o = 1O2 ] || [ $opt = 63 ] || continue
     rm -rf $W/cache; mkdir -p $W/cache
     echo "== seed $seed $o SE64_JIT_OPT=$opt"
     SE64_JIT_OPT=$opt timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache
   done
   echo "== the same from the file"
-  SE64_JIT_OPT=15 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache | tail -2
+  SE64_JIT_OPT=63 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache | tail -2
   echo "== after an update: the file of an older version is there"
   f=$(ls $W/cache/wdjit-v2-*.bin); g=$(echo "$f" | sed 's/wdjit-v2-/wdjit-v1-/; s/-o[0-9]*-/-/')
   mv "$f" "$g"; printf '\1' | dd of="$g" bs=1 seek=8 conv=notrunc status=none
-  SE64_JIT_OPT=15 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache > $W/log 2>&1 || { cat $W/log; exit 1; }
+  SE64_JIT_OPT=63 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache > $W/log 2>&1 || { cat $W/log; exit 1; }
   grep -E "again|WRONG|translated|right" $W/log; ls $W/cache; [ ! -e "$g" ]
 done; done

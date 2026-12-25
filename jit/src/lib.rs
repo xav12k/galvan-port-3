@@ -472,7 +472,7 @@ pub unsafe extern "C" fn w64_jit_call_raw(c: *mut SeCpu, mut target: u64) -> i32
         (*c).error = SE_TARGET;
         return SE_TARGET;
     };
-    let mut rc = func(c);
+    let mut rc = memory::enter(c, func);
     while rc == SE_TAIL_PENDING && (*c).error == SE_OK {
         target = (*c).rip;
         let Some((f2, eh2)) = eng.nt_fast_lookup(target) else {

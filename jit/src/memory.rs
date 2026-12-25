@@ -487,6 +487,40 @@ pub static EH_CALL_HOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut(
 /// Optional Trap-Flag (TF=0x100) single-step SEH dispatcher registered by `runtime/src/w64_jit.c`.
 pub static TRAP_HOOK: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
+/// Calls a translated function. With `Opts::regs` it wants rsp, rcx, rdx, r8, r9 in x1 - x5 (`lower.rs`, `HANDED`); one that
+/// was made without does not look at them. What it gives back in x1 - x3 is in `SeCpu` too.
+#[cfg(target_arch = "aarch64")]
+core::arch::global_asm!(
+    ".globl se_jit_enter",
+    ".hidden se_jit_enter",
+    ".type se_jit_enter, %function",
+    ".p2align 4",
+    "se_jit_enter:",
+    "mov x9, x1",
+    "ldr x1, [x0, #32]",
+    "ldr x2, [x0, #8]",
+    "ldr x3, [x0, #16]",
+    "ldp x4, x5, [x0, #64]",
+    "br x9",
+    ".size se_jit_enter, . - se_jit_enter",
+);
+#[cfg(target_arch = "aarch64")]
+extern "C" {
+    fn se_jit_enter(c: *mut SeCpu, f: SeNtFn64) -> i32;
+}
+#[inline(always)]
+pub unsafe fn enter(c: *mut SeCpu, f: SeNtFn64) -> i32 {
+    #[cfg(target_arch = "aarch64")]
+    return se_jit_enter(c, f);
+    #[cfg(not(target_arch = "aarch64"))]
+    f(c)
+}
+/// The same for the runtime in C (functions with a C++ handler).
+#[no_mangle]
+pub unsafe extern "C" fn w64_jit_enter(c: *mut SeCpu, f: SeNtFn64) -> i32 {
+    enter(c, f)
+}
+
 #[inline(always)]
 pub unsafe fn invoke_jit(c: *mut SeCpu, target: u64, func: SeNtFn64, has_eh: bool) -> i32 {
     let rc = if has_eh {
@@ -495,10 +529,10 @@ pub unsafe fn invoke_jit(c: *mut SeCpu, target: u64, func: SeNtFn64, has_eh: boo
             let eh_fn: extern "C" fn(*mut SeCpu, u64, SeNtFn64) -> i32 = core::mem::transmute(h);
             eh_fn(c, target, func)
         } else {
-            func(c)
+            enter(c, func)
         }
     } else {
-        func(c)
+        enter(c, func)
     };
     if rc == SE_SINGLE_STEP {
         let th = TRAP_HOOK.load(Ordering::Acquire);
@@ -601,7 +635,7 @@ unsafe fn quick_call(c: *mut SeCpu, target: u64, resume: u64) -> Option<i32> {
     core::ptr::write_unaligned(new_rsp as *mut u64, resume);
     cpu.call_depth += 1;
     let func: SeNtFn64 = core::mem::transmute(raw & !1usize);
-    let mut rc = if raw & 1 == 0 { func(c) } else { invoke_jit(c, target, func, true) };
+    let mut rc = if raw & 1 == 0 { enter(c, func) } else { invoke_jit(c, target, func, true) };
     if rc == SE_OK && cpu.rip == resume {
         cpu.call_depth -= 1;
         return Some(SE_OK);
@@ -669,7 +703,7 @@ pub unsafe extern "C" fn se_jit_call_nt_guest(c: *mut SeCpu, target: u64, resume
             cpu.r[4] = new_rsp;
             core::ptr::write_unaligned(new_rsp as *mut u64, resume);
             let func: SeNtFn64 = core::mem::transmute(f);
-            let rc = func(c);
+            let rc = enter(c, func);
             if rc == SE_OK && cpu.rip == resume {
                 return SE_OK;
             }

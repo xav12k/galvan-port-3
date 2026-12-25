@@ -214,28 +214,48 @@ pub struct Opts {
     /// FEAT_LSE2: ordered loads and stores work at every address inside 16 bytes; the rest faults and is done by
     /// runtime/src/unaligned.c. No address test before each access.
     pub lse2: bool,
+    /// Calls between translated functions hand over rsp, rcx, rdx, r8, r9 in registers (x1 - x5), and rax, rsp and the return
+    /// address come back in x1 - x3. `SeCpu` has them too, as always: only the wait for the value just stored is saved.
+    pub regs: bool,
+    /// The registers that a function keeps for its caller are compared after a call instead of taken from memory: the
+    /// processor goes on with the old value at once. (When they differ, the one in `SeCpu` counts.)
+    pub keep: bool,
 }
 
+/// rsp, rcx, rdx, r8, r9: what `Opts::regs` hands over.
+const HANDED: [usize; 5] = [4, 1, 2, 8, 9];
+/// rbx, rbp, rsi, rdi, r12 - r15
+const KEPT: u16 = 0xF0E8;
+
 impl Opts {
-    pub const PLAIN: Opts = Opts { track: false, links: false, stack: false, lse2: false };
+    pub const PLAIN: Opts = Opts { track: false, links: false, stack: false, lse2: false, regs: false, keep: false };
 
     /// `SE64_JIT_OPT`: bits 1 track, 2 links, 4 stack, 8 lse2.
     pub fn host() -> Opts {
         static O: OnceLock<Opts> = OnceLock::new();
         *O.get_or_init(|| {
-            let v = std::env::var("SE64_JIT_OPT").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(15);
+            let v = std::env::var("SE64_JIT_OPT").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(63);
+            let links = v & 2 != 0 && crate::arena::cells() != 0;
             Opts {
                 track: v & 1 != 0,
-                links: v & 2 != 0 && crate::arena::cells() != 0,
+                links,
                 stack: v & 4 != 0,
                 lse2: v & 8 != 0 && host_arm64_caps() & 8 != 0,
+                // (x86-64 has no convention with four results in registers; there it is only the test machine.)
+                regs: v & 16 != 0 && links && cfg!(target_arch = "aarch64"),
+                keep: v & 32 != 0 && links,
             }
         })
     }
 
     /// Part of the cache file's name: code made with other options is other code.
     pub fn tag(self) -> u32 {
-        self.track as u32 | (self.links as u32) << 1 | (self.stack as u32) << 2 | (self.lse2 as u32) << 3
+        self.track as u32
+            | (self.links as u32) << 1
+            | (self.stack as u32) << 2
+            | (self.lse2 as u32) << 3
+            | (self.regs as u32) << 4
+            | (self.keep as u32) << 5
     }
 }
 
@@ -344,6 +364,51 @@ fn compute_flow(decoded: &DecodedFunction) -> Flow {
         }
     }
     Flow { dirty, stack }
+}
+
+/// Registers that are probably read again, at the start of each block. (Only a hint for `Opts::keep`.)
+fn compute_live_gprs(decoded: &DecodedFunction) -> HashMap<u64, u16> {
+    let mut factory = InstructionInfoFactory::new();
+    // For each block: what it reads before writing, what it writes, where it goes
+    let mut sum: Vec<(u64, u16, u16, Vec<u64>)> = Vec::new();
+    for &start in &decoded.block_starts {
+        let (mut gen_, mut kill, mut to, mut pc) = (0u16, 0u16, Vec::new(), start);
+        while let Some(ins) = decoded.instructions.get(&pc) {
+            if pc != start && decoded.block_starts.contains(&pc) {
+                to.push(pc);
+                break;
+            }
+            let (used, written, _, _) = insn_regs(&mut factory, ins);
+            gen_ |= used & !kill;
+            kill |= written & !used;
+            let (t, next) = successors(ins);
+            to.extend(t);
+            to.extend(decoded.tables.get(&pc).into_iter().flatten().copied());
+            if !next {
+                break;
+            }
+            pc = ins.next_ip();
+            if t.is_some() {
+                to.push(pc);
+                break;
+            }
+        }
+        sum.push((start, gen_, kill, to));
+    }
+    let mut live: HashMap<u64, u16> = sum.iter().map(|b| (b.0, b.1)).collect();
+    loop {
+        let mut again = false;
+        for (start, gen_, kill, to) in sum.iter().rev() {
+            let out = to.iter().fold(0u16, |a, t| a | live.get(t).copied().unwrap_or(0));
+            let v = gen_ | (out & !kill);
+            if live.insert(*start, v) != Some(v) {
+                again = true;
+            }
+        }
+        if !again {
+            return live;
+        }
+    }
 }
 
 fn compute_function_usage(
@@ -1106,6 +1171,8 @@ pub(crate) struct Lowerer<'a, 'b> {
     pub(crate) sig_call_guest: cranelift_codegen::ir::SigRef,
     pub(crate) sig_tail_guest: cranelift_codegen::ir::SigRef,
     pub(crate) sig_cpu_i32: cranelift_codegen::ir::SigRef,
+    pub(crate) sig_fn: cranelift_codegen::ir::SigRef,
+    pub(crate) live_gprs: HashMap<u64, u16>,
     pub(crate) sig_poll: cranelift_codegen::ir::SigRef,
     pub(crate) sig_finish: cranelift_codegen::ir::SigRef,
     pub(crate) sig_cmpxchg: cranelift_codegen::ir::SigRef,
@@ -1141,6 +1208,32 @@ impl<'a, 'b> Lowerer<'a, 'b> {
     pub(crate) fn and_imm(&mut self, v: Value, mask: u64) -> Value {
         let m = self.b.ins().iconst(types::I64, mask as i64);
         self.b.ins().band(v, m)
+    }
+
+    /// Leaves the function. `SeCpu` holds everything (it was stored, or a helper changed it).
+    pub(crate) fn ret(&mut self, rc: Value) {
+        if !self.opts.regs {
+            self.b.ins().return_(&[rc]);
+            return;
+        }
+        let mf = mf_trusted();
+        let rax = self.b.ins().load(types::I64, mf, self.cpu, 0);
+        let rsp = self.b.ins().load(types::I64, mf, self.cpu, 32);
+        let rip = self.b.ins().load(types::I64, mf, self.cpu, 128);
+        self.b.ins().return_(&[rc, rax, rsp, rip]);
+    }
+
+    /// The arguments of a translated function: `cpu`, and with `Opts::regs` the registers in `HANDED`.
+    fn handed(&mut self, rsp: Value) -> Vec<Value> {
+        let mut a = vec![self.cpu];
+        if self.opts.regs {
+            a.push(rsp);
+            for i in &HANDED[1..] {
+                let v = self.b.use_var(self.regs[*i]);
+                a.push(v);
+            }
+        }
+        a
     }
 
     /// A new value of a guest register: `SeCpu` does not have it yet.
@@ -1843,13 +1936,13 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             // Fast inline tail return: c->rip = target; return SE_TAIL_PENDING (0 helper call, 0 reloc!).
             self.b.ins().store(mf_trusted(), target, self.cpu, 128);
             let rc = self.b.ins().iconst(types::I32, SE_TAIL_PENDING as i64);
-            self.b.ins().return_(&[rc]);
+            self.ret(rc);
             return;
         }
         let fn_addr = self.helper_ptr(HelperId::TailGuest);
         let call = self.b.ins().call_indirect(self.sig_tail_guest, fn_addr, &[self.cpu, target]);
         let rc = self.b.inst_results(call)[0];
-        self.b.ins().return_(&[rc]);
+        self.ret(rc);
     }
 
     /// MUL and IMUL with one operand: rdx:rax = rax * x.
@@ -1967,7 +2060,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.b.ins().brif(rc, err_blk, &[], ok_blk, &[]);
         self.b.switch_to_block(err_blk);
         self.b.seal_block(err_blk);
-        self.b.ins().return_(&[rc]);
+        self.ret(rc);
         self.b.switch_to_block(ok_blk);
         self.b.seal_block(ok_blk);
         self.load_state_from_cpu();
@@ -2047,16 +2140,18 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.b.seal_block(call);
         let n1 = self.b.ins().iadd_imm(n, 1);
         self.b.ins().store(mf, n1, self.cpu, TAIL_DEPTH);
-        let c = self.b.ins().call_indirect(self.sig_cpu_i32, f, &[self.cpu]);
-        let rc = self.b.inst_results(c)[0];
+        let rsp = self.b.use_var(self.regs[4]);
+        let args = self.handed(rsp);
+        let c = self.b.ins().call_indirect(self.sig_fn, f, &args);
+        let results = self.b.inst_results(c).to_vec();
         self.b.ins().store(mf, n, self.cpu, TAIL_DEPTH);
-        self.b.ins().return_(&[rc]);
+        self.b.ins().return_(&results);
 
         self.b.switch_to_block(long);
         self.b.seal_block(long);
         self.b.ins().store(mf, target, self.cpu, 128);
         let rc = self.b.ins().iconst(types::I32, SE_TAIL_PENDING as i64);
-        self.b.ins().return_(&[rc]);
+        self.ret(rc);
     }
 
     pub(crate) fn emit_call_ex(&mut self, target: Value, resume_pc: u64, direct_code_call: bool, known: u64) {
@@ -2090,7 +2185,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let is_ok = self.b.ins().icmp_imm(IntCC::Equal, rc, SE_OK as i64);
         self.b.ins().brif(is_ok, ok_blk, &[], err_blk, &[]);
         self.b.switch_to_block(err_blk);
-        self.b.ins().return_(&[rc]);
+        self.ret(rc);
         self.b.seal_block(err_blk);
         self.b.switch_to_block(ok_blk);
         self.b.seal_block(ok_blk);
@@ -2124,6 +2219,11 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let chk_blk = self.b.create_block();
         let err_blk = self.b.create_block();
         let ok_blk = self.b.create_block();
+        let back = if self.opts.regs {
+            Some((self.b.append_block_param(ok_blk, types::I64), self.b.append_block_param(ok_blk, types::I64)))
+        } else {
+            None
+        };
         for x in [fix_blk, err_blk] {
             self.b.set_cold_block(x);
         }
@@ -2141,14 +2241,20 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         let nrsp = self.b.ins().iadd_imm(rsp, -8);
         self.b.ins().store(mf, nrsp, self.cpu, RSP);
         self.b.ins().store(MachMemFlags::new(), res, nrsp, 0);
-        let call = self.b.ins().call_indirect(self.sig_cpu_i32, f, &[self.cpu]);
-        let rc = self.b.inst_results(call)[0];
-        let rip = self.b.ins().load(types::I64, mf, self.cpu, 128);
+        let args = self.handed(nrsp);
+        let call = self.b.ins().call_indirect(self.sig_fn, f, &args);
+        let results = self.b.inst_results(call).to_vec();
+        let rc = results[0];
+        let rip = if self.opts.regs { results[3] } else { self.b.ins().load(types::I64, mf, self.cpu, 128) };
         let res2 = self.b.ins().iconst(types::I64, resume_pc as i64);
         let other = self.b.ins().bxor(rip, res2);
         let rc64 = self.b.ins().uextend(types::I64, rc);
         let bad = self.b.ins().bor(other, rc64);
-        self.b.ins().brif(bad, fix_blk, &[], ok_blk, &[]);
+        if self.opts.regs {
+            self.b.ins().brif(bad, fix_blk, &[], ok_blk, &[results[1].into(), results[2].into()]);
+        } else {
+            self.b.ins().brif(bad, fix_blk, &[], ok_blk, &[]);
+        }
 
         self.b.switch_to_block(fix_blk);
         self.b.seal_block(fix_blk);
@@ -2167,14 +2273,60 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 
         self.b.switch_to_block(chk_blk);
         self.b.seal_block(chk_blk);
-        self.b.ins().brif(rc_in, err_blk, &[], ok_blk, &[]);
+        if self.opts.regs {
+            let rax = self.b.ins().load(types::I64, mf, self.cpu, 0);
+            let sp = self.b.ins().load(types::I64, mf, self.cpu, RSP);
+            self.b.ins().brif(rc_in, err_blk, &[], ok_blk, &[rax.into(), sp.into()]);
+        } else {
+            self.b.ins().brif(rc_in, err_blk, &[], ok_blk, &[]);
+        }
         self.b.switch_to_block(err_blk);
         self.b.seal_block(err_blk);
-        self.b.ins().return_(&[rc_in]);
+        self.ret(rc_in);
 
         self.b.switch_to_block(ok_blk);
         self.b.seal_block(ok_blk);
+        // The registers that every ordinary function gives back as they were, as far as they are needed again
+        let kept: Vec<(usize, Value)> = if self.opts.keep {
+            let want = KEPT & self.usage.used_gprs & self.live_gprs.get(&resume_pc).copied().unwrap_or(0);
+            (0..16).filter(|i| want & (1 << i) != 0).map(|i| (i, self.b.use_var(self.regs[i]))).collect()
+        } else {
+            Vec::new()
+        };
         self.after_call();
+        if let Some((rax, sp)) = back {
+            if self.usage.used_gprs & 1 != 0 {
+                self.b.def_var(self.regs[0], rax);
+            }
+            self.b.def_var(self.regs[4], sp);
+        }
+        if !kept.is_empty() {
+            let mut diff: Option<Value> = None;
+            for (i, old) in &kept {
+                let new = self.b.use_var(self.regs[*i]);
+                let x = self.b.ins().bxor(new, *old);
+                diff = Some(match diff {
+                    Some(d) => self.b.ins().bor(d, x),
+                    None => x,
+                });
+            }
+            let same = self.b.create_block();
+            let go = self.b.create_block();
+            let other = self.b.create_block();
+            self.b.set_cold_block(other);
+            self.b.ins().brif(diff.unwrap(), other, &[], same, &[]);
+            self.b.switch_to_block(other);
+            self.b.seal_block(other);
+            self.b.ins().jump(go, &[]);
+            self.b.switch_to_block(same);
+            self.b.seal_block(same);
+            for (i, old) in &kept {
+                self.b.def_var(self.regs[*i], *old);
+            }
+            self.b.ins().jump(go, &[]);
+            self.b.switch_to_block(go);
+            self.b.seal_block(go);
+        }
     }
 
     pub(crate) fn emit_poll_backedge(&mut self) {
@@ -2204,7 +2356,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         self.b.ins().brif(ok, cont_blk, &[], err_blk, &[]);
         self.b.seal_block(poll_blk);
         self.b.switch_to_block(err_blk);
-        self.b.ins().return_(&[rc]);
+        self.ret(rc);
         self.b.seal_block(err_blk);
         self.b.switch_to_block(cont_blk);
         self.b.seal_block(cont_blk);
@@ -2621,7 +2773,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
             self.b.ins().store(mf_trusted(), rip_v, self.cpu, 128);
             let err_v = self.b.ins().iconst(types::I32, SE_TARGET as i64);
             self.b.ins().store(mf_trusted(), err_v, self.cpu, 440);
-            self.b.ins().return_(&[err_v]);
+            self.ret(err_v);
             return Ok(true);
         }
 
@@ -2637,7 +2789,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                     let mid = self.b.ins().iconst(types::I32, ins.mnemonic() as u32 as i64);
                     let call = self.b.ins().call_indirect(self.sig_unsupported, fn_addr, &[self.cpu, pc_v, mid]);
                     let rc = self.b.inst_results(call)[0];
-                    self.b.ins().return_(&[rc]);
+                    self.ret(rc);
                     return Ok(true);
                 }
             }
@@ -3669,7 +3821,16 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 self.flush_state_for_call_or_ret();
                 self.b.ins().store(mf_trusted(), ra, self.cpu, 128);
                 let ok = self.b.ins().iconst(types::I32, SE_OK as i64);
-                self.b.ins().return_(&[ok]);
+                if self.opts.regs {
+                    let rax = if self.usage.used_gprs & 1 != 0 {
+                        self.b.use_var(self.regs[0])
+                    } else {
+                        self.b.ins().load(types::I64, mf_trusted(), self.cpu, 0)
+                    };
+                    self.b.ins().return_(&[ok, rax, nrsp, ra]);
+                } else {
+                    self.ret(ok);
+                }
                 return Ok(true);
             }
 
@@ -4120,7 +4281,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 self.b.ins().store(mf_trusted(), rip_v, self.cpu, 128);
                 let err_v = self.b.ins().iconst(types::I32, SE_TRAP as i64);
                 self.b.ins().store(mf_trusted(), err_v, self.cpu, 440);
-                self.b.ins().return_(&[err_v]);
+                self.ret(err_v);
                 return Ok(true);
             }
 
@@ -4562,7 +4723,7 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 let mid = self.b.ins().iconst(types::I32, m as u32 as i64);
                 let call = self.b.ins().call_indirect(self.sig_unsupported, fn_addr, &[self.cpu, pc_v, mid]);
                 let rc = self.b.inst_results(call)[0];
-                self.b.ins().return_(&[rc]);
+                self.ret(rc);
                 return Ok(true);
             }
         }
@@ -4641,12 +4802,20 @@ pub fn compile_with(
         (false, HashSet::new())
     };
     let live_flags = compute_live_flags(decoded, stop_pc, identity_mem);
-    let usage = compute_function_usage(decoded, &live_flags);
+    let mut usage = compute_function_usage(decoded, &live_flags);
+    if opts.regs {
+        usage.used_gprs |= HANDED.iter().fold(0, |a, i| a | 1 << i);
+    }
     let cc = CallConv::triple_default(isa.triple());
 
     let mut sig = Signature::new(cc);
     sig.params.push(AbiParam::new(types::I64)); // SeCpu *
     sig.returns.push(AbiParam::new(types::I32)); // int rc
+    if opts.regs {
+        sig.params.extend([AbiParam::new(types::I64); 5]); // HANDED
+        sig.returns.extend([AbiParam::new(types::I64); 3]); // rax, rsp, rip
+    }
+    let sig_translated = sig.clone();
 
     let mut ctx = Context::new();
     ctx.func.name = UserFuncName::user(0, decoded.entry as u32);
@@ -4660,6 +4829,7 @@ pub fn compile_with(
         b.append_block_params_for_function_params(entry_blk);
         b.switch_to_block(entry_blk);
         let cpu = b.block_params(entry_blk)[0];
+        let given: Vec<Value> = b.block_params(entry_blk)[1..].to_vec();
 
         let regs: [Variable; 16] = core::array::from_fn(|_| b.declare_var(types::I64));
         let xmms: [Variable; 16] = core::array::from_fn(|_| b.declare_var(types::I8X16));
@@ -4687,6 +4857,7 @@ pub fn compile_with(
         let sig_call_guest = mk_sig(&mut b, &[types::I64, types::I64, types::I64], Some(types::I32));
         let sig_tail_guest = mk_sig(&mut b, &[types::I64, types::I64], Some(types::I32));
         let sig_cpu_i32 = mk_sig(&mut b, &[types::I64], Some(types::I32));
+        let sig_fn = b.import_signature(sig_translated);
         let sig_finish = mk_sig(&mut b, &[types::I64, types::I32, types::I64], Some(types::I32));
         let sig_poll = mk_sig(&mut b, &[types::I64, types::I64], Some(types::I32));
         let sig_cmpxchg = mk_sig(&mut b, &[types::I64, types::I64, types::I64, types::I32], Some(types::I32));
@@ -4737,6 +4908,8 @@ pub fn compile_with(
             sig_call_guest,
             sig_tail_guest,
             sig_cpu_i32,
+            sig_fn,
+            live_gprs: if opts.keep { compute_live_gprs(decoded) } else { HashMap::new() },
             sig_poll,
             sig_finish,
             sig_cmpxchg,
@@ -4750,6 +4923,9 @@ pub fn compile_with(
         };
 
         lower.load_state_from_cpu();
+        for (i, v) in HANDED.iter().zip(&given) {
+            lower.b.def_var(lower.regs[*i], *v);
+        }
         let first_blk = *lower.blocks.get(&decoded.entry).unwrap();
         lower.b.ins().jump(first_blk, &[]);
         lower.b.seal_block(entry_blk);
@@ -4830,7 +5006,7 @@ pub fn compile_with(
                         let rip_v = lower.b.ins().iconst(types::I64, next_pc as i64);
                         lower.b.ins().store(mf_trusted(), rip_v, lower.cpu, 128);
                         let rc_v = lower.b.ins().iconst(types::I32, SE_SINGLE_STEP as i64);
-                        lower.b.ins().return_(&[rc_v]);
+                        lower.ret(rc_v);
                         lower.b.seal_block(trap_blk);
                         lower.b.switch_to_block(cont_blk);
                         lower.b.seal_block(cont_blk);
@@ -4979,7 +5155,7 @@ mod tests {
         cpu.r[4] = stack_top; // RSP
         cpu.step_limit = u64::MAX;
         init(&mut cpu);
-        let rc = func(&mut cpu);
+        let rc = unsafe { crate::memory::enter(&mut cpu, func) };
         assert_eq!(rc, SE_OK, "JIT returned error rc={rc} err={}", cpu.error);
         assert_eq!(cpu.rip, ret_addr, "unexpected return RIP");
         cpu
