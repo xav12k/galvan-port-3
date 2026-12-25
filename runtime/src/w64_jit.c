@@ -299,27 +299,32 @@ static int32_t w64_jit_single_step(SeCpu *sc, uint64_t trap_rip)
 
 static int g_jit_ready;
 
-/* Unreal tests each group of trees or stones with up to 16 boxes of its own ("is one of its parts to be seen?"), a number that
- * is fixed when the game is packed: 600 to 3000 draws in each picture, 12 ms of the graphics chip and a third of a processor
- * core. Its other way, one box for the whole group, is what it does when a group has no such parts: the test
- * "component->OcclusionLayerNumNodes == 0" in FHierarchicalStaticMeshSceneProxy::SetupOcclusion always says so here.
- * (cmp [rdx+x], ecx; je +0x68; mov rax, [r14]: found by its form, only when there is exactly one such place.) */
-static void one_box_for_each_group(void)
+/* Is an object hidden behind others? Unreal asks the graphics chip with a box for each. Those that were hidden go 16 to a draw,
+ * those that were seen are asked now and then - but only objects that never move. One that is marked as movable gets a draw of
+ * its own in each picture (FPrimitiveSceneProxy::bAllowApproximateOcclusion = it is not Movable), and GALVAN's world is made
+ * of movable objects: 3000 draws in the city, 14 ms of the graphics chip. Here all objects go the first way.
+ *     test r10b, r10b; jne precise; test byte [rsp+x], 4 (AllowApproximateOcclusion); je precise    -> the last one: nop
+ * (in both forms of FGPUOcclusion...::OcclusionCullPrimitive, found by their form, only when there are exactly these two.) */
+static void boxes_in_groups(void)
 {
-    static const uint8_t form[] = { 0x0A, 0x00, 0x00, 0x74, 0x68, 0x49, 0x8B, 0x06, 0x44, 0x8B, 0x48, 0x0C };
-    uint8_t *b = (uint8_t *)(uintptr_t)g_mods[0].base, *at = NULL, *p = b;
-    size_t n = (size_t)g_mods[0].size;
-    int found = 0;
-    if (getenv("W64_TREE_BOXES")) return;
-    while ((p = memmem(p, n - (size_t)(p - b), form, sizeof form))) {
-        if (p > b + 3 && p[-3] == 0x39 && p[-2] == 0x8A) { at = p + 3; found++; }
-        p++;
+    static const uint8_t form[] = { 0x45, 0x84, 0xD2, 0x0F, 0x85 }, nop6[6] = { 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00 };
+    uint8_t *b = (uint8_t *)(uintptr_t)g_mods[0].base, *end = b + g_mods[0].size - 64, *at[2] = { 0 }, was[2][6];
+    int found = 0, done = 0;
+    if (getenv("W64_SINGLE_BOXES")) return;
+    for (uint8_t *p = b; (p = memmem(p, (size_t)(end - p), form, sizeof form)); p++)
+        if (p[7] == 0 && p[8] == 0 && p[9] == 0xF6 && p[10] == 0x44 && p[11] == 0x24 && p[13] == 0x04 && p[14] == 0x0F && p[15] == 0x84
+            && p[18] == 0 && p[19] == 0) {
+            if (found < 2) at[found] = p + 14;
+            found++;
+        }
+    if (found != 2) { w64_log("[compat] hidden or not, 16 objects to a draw: not found (%d)", found); return; }
+    for (int i = 0; i < 2; i++) {
+        memcpy(was[i], at[i], 6);
+        memcpy(at[i], nop6, 6);
+        if (w64_jit_retranslate((uint64_t)(uintptr_t)at[i]) == 0) done++;
+        else memcpy(at[i], was[i], 6);
     }
-    if (found != 1) { w64_log("[compat] one box for each group of trees: not found (%d)", found); return; }
-    *at = 0xEB;                                          /* je -> jmp */
-    int32_t rc = w64_jit_retranslate((uint64_t)(uintptr_t)at);
-    if (rc) *at = 0x74;
-    w64_log("[compat] one box for each group of trees: %s", rc ? "could not be translated" : "on");
+    w64_log("[compat] hidden or not, 16 objects to a draw: %d of 2 places changed", done);
 }
 
 int w64_jit_setup(const char *userdir)
@@ -343,7 +348,7 @@ int w64_jit_setup(const char *userdir)
         }
     }
     w64_jit_prepare();
-    one_box_for_each_group();
+    boxes_in_groups();
     uint64_t comp = 0, cached = 0;
     w64_jit_stats(&comp, &cached);
     w64_log("[jit] Lazy JIT ready (%d PE images, %llu cached functions from %s)",

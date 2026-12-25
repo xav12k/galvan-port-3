@@ -1,0 +1,68 @@
+/* steady.c - "STEADY" frame rate: 60, 40 or 30 pictures a second, whichever the phone can keep up (W64_FPS_STEADY=1).
+ *
+ * Without a limit the game takes everything the phone has, is at 50 for two minutes, then the phone is hot, halves its
+ * clocks, and it is at 20 (GALVAN on a Snapdragon 7+ Gen 2). An even 40 leaves pauses in which the chip cools down. All three
+ * rates fit a 120 Hz display (2, 3, 4 of its pictures).
+ * Down: a third of the pictures late, for 8 s. Up: the main thread's and the graphics chip's work would fit into the shorter
+ * time with some room, for 12 s; when a step up turns out wrong, the next try waits twice as long. */
+#include "w64.h"
+#include <stdio.h>
+#include <string.h>
+
+int32_t usf_main_tid(void);
+volatile int usf_gpu_busy = -1;                           /* percent, from DXVK every 10 s (gpu_boost.c) */
+
+static const int rates[3] = { 60, 40, 30 };
+static struct {
+    int lv, frames, late, bad, good, tried;
+    uint64_t start, last, hold_until, hold, up_at, cpu;
+} s;
+
+static uint64_t main_cpu_ns(void) {
+    char p[64], b[64];
+    snprintf(p, sizeof p, "/proc/self/task/%d/schedstat", usf_main_tid());
+    FILE *f = fopen(p, "r");
+    unsigned long long v = 0;
+    if (f) { if (fgets(b, sizeof b, f)) sscanf(b, "%llu", &v); fclose(f); }
+    return v;
+}
+
+/* One window of about 4 s is over. work: ms of the main thread for a picture (0: unknown); gpu: percent (-1: unknown). */
+static void judge(uint64_t now, double fps, double work, int gpu) {
+    double have = 1000.0 / rates[s.lv];
+    if (fps < 10) { s.bad = s.good = 0; return; }        /* loading */
+    if (s.late * 3 > s.frames) {
+        s.good = 0;
+        if (++s.bad < 2 || s.lv == 2) return;
+        if (s.tried && now - s.up_at < 40000000000ull) { s.hold = s.hold ? s.hold * 2 : 24000000000ull; if (s.hold > 200000000000ull) s.hold = 200000000000ull; }
+        s.hold_until = now + (s.hold ? s.hold : 12000000000ull);
+        s.lv++; s.bad = 0; s.tried = 0;
+        w64_log("[steady] %.0f fps, main thread %.1f ms, GPU %d%%: %d fps now", fps, work, gpu, rates[s.lv]);
+        return;
+    }
+    s.bad = 0;
+    if (s.tried && now - s.up_at > 60000000000ull) { s.tried = 0; s.hold = 0; }
+    if (!s.lv || now < s.hold_until || work <= 0) { s.good = 0; return; }
+    double want = 1000.0 / rates[s.lv - 1];
+    int fits = work < want * 0.8 && (gpu < 0 || gpu / 100.0 * have < want * 0.85);
+    s.good = fits ? s.good + 1 : 0;
+    if (s.good < 3) return;
+    s.lv--; s.good = 0; s.tried = 1; s.up_at = now;
+    w64_log("[steady] main thread %.1f ms, GPU %d%%: %d fps now", work, gpu, rates[s.lv]);
+}
+
+/* At each Present, before the wait: the rate to hold. */
+int usf_steady_rate(uint64_t now) {
+    if (!s.start) { s.start = s.last = now; s.cpu = main_cpu_ns(); return rates[s.lv]; }
+    uint64_t dt = now - s.last;
+    s.last = now;
+    s.frames++;
+    if (dt * (uint64_t)rates[s.lv] > 1150000000ull) s.late++;
+    if (now - s.start >= 4000000000ull) {
+        uint64_t c = main_cpu_ns();
+        double t = (double)(now - s.start) / 1e9;
+        judge(now, s.frames / t, c > s.cpu ? (double)(c - s.cpu) / 1e6 / s.frames : 0, usf_gpu_busy);
+        s.start = now; s.cpu = c; s.frames = s.late = 0;
+    }
+    return rates[s.lv];
+}

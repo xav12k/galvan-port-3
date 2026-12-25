@@ -177,7 +177,7 @@ public class WdActivity extends SDLActivity {
              * left out earlier, no second pass for how their leaves move (only TAA needs it, Low uses FXAA) */
             "foliage.LODDistanceScale=0.35", "foliage.MinimumScreenSize=0.03", "foliage.CullDistanceScale=0.6", "foliage.DitheredLOD=0", "grass.Enable=0",
             "r.Velocity.EnableVertexDeformation=0", "r.Velocity.EnableLandscapeGrass=0", "r.FXAA.Quality=1", "r.SeparateTranslucencyScreenPercentage=50",
-            /* (One hidden-or-not box for a group of trees: w64_jit.c, one_box_for_each_group. r.HZBOcclusion=2, one test for everything, in 0.1.3: no
+            /* (Hidden-or-not boxes 16 to a draw: w64_jit.c, boxes_in_groups. r.HZBOcclusion=2, one test for everything, in 0.1.3: no
              * faster, and the graphics driver stopped after 3 minutes.) No echo of the sound: a filter that always runs. */
             "au.DisableReverbSubmix=1",
             "r.SceneColorFormat=3",                       /* 32 instead of 64 bits a pixel, what Unreal's own low setting has */
@@ -290,6 +290,9 @@ public class WdActivity extends SDLActivity {
         /* Graphics preset & FPS cap */
         String preset = (in != null && in.hasExtra("gfx_preset")) ? in.getStringExtra("gfx_preset") : prefs.getString(Launcher.PREF_PRESET, "balanced");
         int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", 60) : prefs.getInt(Launcher.PREF_FPS, 60);
+        boolean steady = fpsCap == Launcher.FPS_STEADY;   /* 60, 40 or 30, as the phone can keep it up (steady.c) */
+        if (steady) fpsCap = 60;
+        nativeSetenv("W64_FPS_STEADY", steady ? "1" : "0");
         nativeSetenv("W64_GFX_PRESET", preset);
         String resMode = (in != null && in.hasExtra("res_mode")) ? in.getStringExtra("res_mode") : prefs.getString(Launcher.PREF_RES, "720");
         String gpu = Gpu.name(this);
@@ -301,7 +304,7 @@ public class WdActivity extends SDLActivity {
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
         /* Most 120 Hz OLED panels reject 30 Hz and fall back to 120 Hz; request 60 Hz (exact 2x divider) for 30 FPS. */
-        lp.preferredRefreshRate = (fpsCap <= 30) ? 60f : (float) fpsCap;
+        lp.preferredRefreshRate = steady ? 120f : (fpsCap <= 30) ? 60f : (float) fpsCap;
         getWindow().setAttributes(lp);
 
         /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */

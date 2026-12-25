@@ -172,19 +172,26 @@ impl JitEngine {
         };
         if !list.is_empty() {
             let t0 = std::time::Instant::now();
-            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
+            // (Not available_parallelism(): this thread may be tied to one core, and so would its threads be.)
+            let cores = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_CONF) }.clamp(1, 8) as usize;
             eprintln!("[jit] translating {} functions again on {cores} cores", list.len());
             self.prepare_total.store(list.len() as u64, Ordering::Relaxed);
             let next = core::sync::atomic::AtomicUsize::new(0);
             const N: usize = 48;
             std::thread::scope(|s| {
                 for _ in 0..cores {
-                    let _ = std::thread::Builder::new().stack_size(16 << 20).spawn_scoped(s, || loop {
+                    let _ = std::thread::Builder::new().stack_size(16 << 20).spawn_scoped(s, || {
+                        unsafe {
+                            let all = [0xFFu8; 128];
+                            libc::sched_setaffinity(0, all.len(), all.as_ptr() as *const _);
+                        }
+                        loop {
                         let i = next.fetch_add(N, Ordering::Relaxed);
                         if i >= list.len() {
                             break;
                         }
                         self.prepare_batch(&list[i..(i + N).min(list.len())]);
+                        }
                     });
                 }
             });

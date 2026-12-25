@@ -47,7 +47,8 @@ public class Launcher extends Activity {
     static final String PREFS = "wdrecomp";
     static final String PREF_RES = "res_mode";     // 540 | 720 | 900 | native
     static final String PREF_PRESET = "gfx_preset"; // low | balanced | high
-    static final String PREF_FPS = "fps_cap";      // 30 | 60
+    static final String PREF_FPS = "fps_cap";      // 30 | 60 | FPS_STEADY
+    static final int FPS_STEADY = 45;
     static final String PREF_TOUCH = "touch_mode"; // auto | on | off
     static final String PREF_FPSMETER = "fps_meter"; // boolean
 
@@ -222,7 +223,7 @@ public class Launcher extends Activity {
         resBtn.setText(getString(R.string.setting_res, getString(resStr)));
 
         int fps = p.getInt(PREF_FPS, defaultFps());
-        fpsBtn.setText(getString(R.string.setting_fps, getString(fps == 30 ? R.string.fps_30 : R.string.fps_60)));
+        fpsBtn.setText(getString(R.string.setting_fps, getString(fps == 30 ? R.string.fps_30 : fps == FPS_STEADY ? R.string.fps_steady : R.string.fps_60)));
 
         String touch = p.getString(PREF_TOUCH, "auto");
         int tStr = R.string.touch_auto;
@@ -295,7 +296,7 @@ public class Launcher extends Activity {
         sb.append(")\n");
         sb.append("Launcher Settings: res=").append(p.getString(PREF_RES, defaultRes()))
           .append(" preset=").append(p.getString(PREF_PRESET, defaultPreset()))
-          .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()))
+          .append(" fps=").append(p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "steady" : String.valueOf(p.getInt(PREF_FPS, defaultFps())))
           .append(" driver=").append(p.getString(VulkanDriverManager.PREF_DRIVER_MODE, "auto"))
           .append(" touch=").append(p.getString(PREF_TOUCH, "auto")).append('\n');
         VulkanDriverManager.CustomDriver cd = VulkanDriverManager.findSelected(this, p);
@@ -523,7 +524,7 @@ public class Launcher extends Activity {
         fpsBtn = new Button(this);
         fpsBtn.setOnClickListener(v -> {
             SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-            int next = p.getInt(PREF_FPS, defaultFps()) == 60 ? 30 : 60;
+            int now = p.getInt(PREF_FPS, defaultFps()), next = now == 60 ? FPS_STEADY : now == FPS_STEADY ? 30 : 60;
             p.edit().putInt(PREF_FPS, next).apply();
             updateSettingButtons();
         });
@@ -643,7 +644,7 @@ public class Launcher extends Activity {
             o.put("res", "native".equals(res) ? "Native" : res + "p");
             String pre = p.getString(PREF_PRESET, defaultPreset());
             o.put("preset", pre.substring(0, 1).toUpperCase(Locale.ROOT) + pre.substring(1));
-            o.put("fps", p.getInt(PREF_FPS, defaultFps()) + " FPS");
+            o.put("fps", p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "STEADY 30-60" : p.getInt(PREF_FPS, defaultFps()) + " FPS");
             String t = p.getString(PREF_TOUCH, "auto");
             o.put("touch", t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1));
             o.put("driver", driverLabel(p));

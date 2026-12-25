@@ -24,6 +24,7 @@
     <string name="res_native">Native (Full Screen)</string>
     <string name="setting_fps">Frame Rate: %1$s</string>
     <string name="fps_30">30 FPS (Cooler / Battery)</string>
+    <string name="fps_steady">Steady 30-60 (does not overheat)</string>
     <string name="fps_60">60 FPS (Smooth)</string>
     <string name="setting_driver">Vulkan Driver: %1$s</string>
     <string name="drv_auto">Auto (Turnip on Adreno 6xx, System on 7xx/8xx/Mali)</string>

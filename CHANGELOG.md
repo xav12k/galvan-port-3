@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.8
+- Found the real reason for the 3000 draws a picture in the city: the engine asks for each *movable* object by itself whether it is hidden, and this world is made of movable objects. They go 16 to a draw now, like all others. (0.1.7's change for groups of trees had no effect and is gone.)
+- New frame rate "Steady 30-60": holds 60, 40 or 30, whichever the phone can keep up without overheating.
+- After an update the code is translated again on all cores (it was one).
+
 ## v0.1.7
 - Much less work for the graphics chip and the render thread: one hidden-or-not box for each group of trees instead of up to 16 (up to 3000 fewer draws in a picture). The setting of 0.1.2 for this never worked: the number is fixed when the game is packed.
 - Speed: multiplications to 128 bits and divisions are done in place instead of in a helper.

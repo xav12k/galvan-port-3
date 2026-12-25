@@ -153,9 +153,11 @@ static int hooked_ctx;
  * only set while the graphics chip is the limit; without it the phone chooses the clock. */
 static volatile int want_max = 1;
 void gpu_kgsl_busy(int busy);
+extern volatile int usf_gpu_busy;                        /* steady.c */
 void gpu_kgsl_busy(int busy) {                          /* every 10 s, from DXVK: percent of the time with work */
     static int easy, hold, wait = 6;
     static int fixed = -1;
+    usf_gpu_busy = busy;
     if (fixed < 0) { const char *e = getenv("USF_GPU_MAX"); fixed = e && *e == '1'; }
     if (!hooked_ctx || fixed) return;
     if (want_max) {
@@ -270,5 +272,6 @@ void gpu_boost_start(void) {
 }
 #else
 void gpu_kgsl_busy(int busy);
-void gpu_kgsl_busy(int busy) { (void)busy; }
+extern volatile int usf_gpu_busy;
+void gpu_kgsl_busy(int busy) { usf_gpu_busy = busy; }
 #endif
