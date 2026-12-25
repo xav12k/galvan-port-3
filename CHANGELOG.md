@@ -1,0 +1,80 @@
+# Changelog
+
+## v0.1.5
+- Speed: the game's functions are cut into several pieces by Microsoft's compiler (193,875 such cuts in GALVAN); the translator took each piece for a function of its own and left the translated code at every cut. They are one function now.
+- Speed: calls between game functions, calls through pointers and jumps to other functions go straight there; `switch` jumps stay inside the function; only changed registers are saved; the function's own memory is read and written without waiting.
+- The translated code is made again once, at the first start after the update (with a percentage).
+- License: GNU GPL v3 with a credit rule.
+
+## v0.1.4
+- The test for hidden objects of 0.1.3 is out again: the graphics driver stopped after three minutes with it, and it was not faster. Instead: one box for each group of trees.
+- Less heat, this time for real: the highest clock of the graphics chip is taken back with the kernel's own call while the chip is not the limit.
+- Speed: no waiting for earlier memory writes on each call of a Windows function; the table of recently called functions has 65536 places.
+- If the graphics driver stops, the game closes and the launcher says so, instead of a frozen picture.
+
+## v0.1.3
+- Low: hidden objects are found with one test against a small depth picture instead of a drawn box for each of them (600 to 3400 more draws per picture in the last log). No echo filter for the sound.
+- Less heat: the graphics chip only gets its highest clock while it is the limit; the sound mixer runs on the little cores.
+- Speed: four times as many places in the table of recently called game functions; Windows functions and functions with a C++ handler take a shorter way.
+
+## v0.1.2
+- Mali phones: the app asks for the graphics chip's name and picks its settings: small ones (G52, G57, G68...) get fewer and smaller textures, a lower 3D scale and shorter views; middle ones start on Low and 540p. All get 32-bit scene colour and no geometry-stage light volumes. Not tested on a Mali phone yet.
+- Mali: depth that a step only reads is not written back to memory (VK_EXT_load_store_op_none, where the driver has it).
+- Phones without little cores (Dimensity 8400, 9300, 9400): the game's other threads use all other cores instead of three.
+- From our Fire Pro port: atomic operations at odd addresses no longer end the game on Cortex-A55 / A76 / A78.
+- Low, every phone: 32-bit scene colour.
+
+## v0.1.1
+- New app icon.
+- Low: trees and leaves switch to simpler shapes sooner, small ones are left out earlier, no grass, a lighter edge filter. They took most of the graphics chip's time in the park.
+- Speed: tail jumps and functions with a C++ handler take the short way between two game functions too.
+- The intro films are found (their paths start at the program's folder). The picture layout of a film comes from the phone's decoder itself.
+- The log counts vertices, triangles and pixels of every graphics step, and looks at the worker threads too.
+
+## v0.1.0
+- Films play: the transformation, the tutorials and the intro, with sound. The app has its own Windows Media Foundation player now, with the phone's hardware decoder behind it.
+- Low is lighter for the graphics chip (sky, blur, light volumes, far foliage).
+- The log lists the time of every step of the graphics chip, once in 300 frames.
+
+## v0.0.9
+- Speed: the Windows functions that the game calls most (thread storage, locks, memory copies, maths) no longer copy all registers there and back: 10 to 70 times less work per call.
+- Speed: a call between two game functions takes a shorter way.
+- Less heat: the game's processor clock (RDTSC) runs at the right speed. Idle worker threads waited in loops a thousand times too long, which kept the fast cores busy.
+- The main thread stays on the fastest core unless that core is much slower than the others. The speed log itself costs far less.
+- ABILITY presses LT, a new ABILITY 2 presses Y, as the game shows them.
+
+## v0.0.8
+- New touch buttons after Shadow Xavier's design: USE, LOCK ON, JUMP, ATTACK, ABILITY, TRANSFORM, DODGE, RUN, with a picture and a name.
+- The star shows a whole gamepad instead, and back. Holding the star: move the buttons and choose what each one presses (gamepad button or key).
+- A thumb that holds a button on the right side can also look around.
+
+## v0.0.7
+- Invisible joysticks: put the thumb anywhere on the left half to move, anywhere on the right half to look. Nothing is drawn; a hint shows until the first drag.
+
+## v0.0.6
+- Black areas in the picture (System driver): four large compute shaders were always skipped on Adreno drivers, which leaves their pictures unfinished. They run now. If a driver hangs on one, the next start skips them.
+- Speed: the game's main thread, which the frame rate waits for, gets the fastest core for itself while that core is really the fastest.
+- The log lists the game functions the main thread spends its time in.
+
+## v0.0.5
+- Black areas in the picture: the simple exposure method instead of the histogram one (its large compute shaders are skipped on Adreno drivers), and no local exposure.
+- GALVAN's own touch controls: thin green see-through shapes drawn by code; the corner with health and the watch stays free. The FPS meter is no longer over the mission list.
+
+## v0.0.4
+- Faster game code: loads use `LDAPR` instead of `LDAR` where the CPU has it (the same order x86 promises, without waiting for older stores). The code translated so far is kept.
+- The Turnip driver in the app can be used: libraries are unpacked at installation, a driver cannot be opened inside the APK.
+- Lighter Low and Balanced presets (Low has no shadows).
+- The log has one line every 10 s with the busiest threads, clocks, GPU load and draw calls.
+
+## v0.0.3
+- Launcher: its own layout for GALVAN (menu on both sides, the picture fills the screen) with Shadow Xavier's background.
+
+## v0.0.2
+- The start no longer crashes on the missing OpenCV library: a DLL or function that is loaded late and is not there now answers 0 and is named in the log, instead of ending the game.
+- All Windows functions the game imports are there (checked with the runtime's own lookup against the game's import tables).
+- C++ streams (numbers, lines, seeking), std::thread::join and the classic locale work instead of being placeholders.
+
+## v0.0.1 (first test build)
+- First start of the PC game on Android: Unreal Engine 5.6, DirectX 11, on the runtime of our Action Arcade Wrestling port.
+- New Windows functions for Unreal 5.6; C++ file and text streams read past their first buffer; regular expressions.
+- Graphics presets written as the game's own Engine.ini (Lumen, virtual shadow maps, Nanite and TSR are off).

@@ -1,0 +1,23 @@
+GALVAN Android port
+Copyright (C) 2026 Shadow Xavier (https://volvisionmods.com)
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, version 3 (see LICENSE), with the additional terms below.
+It comes WITHOUT ANY WARRANTY.
+
+Additional terms under section 7 of the GNU GPL version 3
+ (b) Credit has to stay. Every copy and every changed version, as source or as an app, must keep this file, and an app must
+     show the line "Android port made by Shadow Xavier" where its user can read it (for example in its launcher or about page).
+ (c) A changed version must say plainly that it is changed and by whom, and must not be presented as the original.
+ (e) No right is given to use the names Shadow Xavier or Volvision Mods for advertising a changed version.
+
+Where parts come from (their own terms and notices stay in force for them)
+ - github.com/zwaetschge/watch-dogs-android and resident-evil-2-android contributors: runtime, translator, launcher base.
+   MIT License, text in LICENSES/MIT-watch-dogs-android.txt.
+ - BelmanteGu (UltraStreetFighterIVPCRecomp): android_perf.c and gpu_boost.c, used with his permission. For other uses of
+   these two files ask him.
+ - Cranelift, iced-x86, DXVK-Native, SDL3, libadrenotools, Turnip and others: THIRD_PARTY_NOTICES.md.
+ - Launcher fonts Anton and Fira Sans: SIL Open Font License.
+
+GALVAN is a free fan game by Haez (https://haezdev.itch.io/galvan). This port is not made or endorsed by him, nor by the
+owners of Ben 10. No game files are included, and none may be added.

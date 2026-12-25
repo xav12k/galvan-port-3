@@ -1,0 +1,26 @@
+# The translator (jit/) against our own test code: every result compared with natively compiled code, and times..
+name: Translator test
+on:
+  push:
+    branches: [jit-test]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            jit/target
+          key: jit-test-${{ matrix.os }}-${{ hashFiles('jit/Cargo.lock') }}-${{ github.run_number }}
+          restore-keys: jit-test-${{ matrix.os }}-${{ hashFiles('jit/Cargo.lock') }}-
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -qy clang lld > /dev/null
+          grep -m1 -E 'Features|flags' /proc/cpuinfo; nproc
+          bash tools/jit_test/run.sh

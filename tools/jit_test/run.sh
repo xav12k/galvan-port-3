@@ -1,0 +1,28 @@
+#!/bin/bash
+# Builds the test code for Windows x86-64 and for this machine, runs it through the translator and compares.
+# (Needs clang, lld, cargo; Linux on ARM64 or x86-64.)
+set -e
+cd "$(dirname "$0")"; W=${W:-/tmp/jit_test}; mkdir -p $W
+for seed in ${SEEDS:-1 2 3}; do
+  python3 gen.py $seed > $W/rnd$seed.cpp
+  for o in O2 O1; do
+    F="-$o -ffp-contract=off -fno-exceptions -fno-rtti -w -I. -fno-builtin"
+    clang++ --target=x86_64-pc-windows-msvc $F -fno-threadsafe-statics -mno-stack-arg-probe -c test.cpp -o $W/a.obj
+    clang++ --target=x86_64-pc-windows-msvc $F -mno-stack-arg-probe -c $W/rnd$seed.cpp -o $W/b.obj
+    lld-link /nodefaultlib /entry:run_test /subsystem:console /base:0x140000000 /fixed /out:$W/t$seed$o.exe $W/a.obj $W/b.obj
+  done
+  clang++ -shared -fPIC -O1 -ffp-contract=off -fno-exceptions -fno-rtti -w -I. test.cpp $W/rnd$seed.cpp -o $W/ref$seed.so
+done
+clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunaligned.a; ar rcs $W/libunaligned.a $W/unaligned.o
+( cd ../../jit; RUSTFLAGS="-L $W" cargo build --release --example jit_test )
+T=$(ls ../../jit/target/release/examples/jit_test)
+for seed in ${SEEDS:-1 2 3}; do for o in O2 O1; do
+  for opt in 0 1 2 4 8 15; do
+    [ $seed$o = 1O2 ] || [ $opt = 15 ] || continue
+    rm -rf $W/cache; mkdir -p $W/cache
+    echo "== seed $seed $o SE64_JIT_OPT=$opt"
+    SE64_JIT_OPT=$opt timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache
+  done
+  echo "== the same from the file"
+  SE64_JIT_OPT=15 timeout 200 $T $W/t$seed$o.exe $W/ref$seed.so $W/cache | tail -2
+done; done

@@ -1,0 +1,38 @@
+# Test builds. The APK is locked (ci/build-lock.pem) before it leaves this machine: only the developer can open it.
+name: Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/audit_clean_tree.py
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+      - uses: actions/cache@v4
+        with:
+          path: |
+            work/cargo
+            jit/target
+            third_party
+            build
+          key: deps-${{ hashFiles('jit/**', 'gfx/dxvk/**', 'tools/fetch_deps.sh', 'tools/build_dxvk.sh', 'docker/**') }}
+          restore-keys: deps-
+      - name: Build
+        run: |
+          chmod +x build.sh tools/*.sh
+          ./build.sh --lazy
+      - name: Lock and store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls out/GalvanAndroid-Lazy-*.apk | head -n 1); L="$(basename "$APK").locked"
+          openssl cms -encrypt -binary -aes-256-cbc -stream -outform DER -in "$APK" -out "$L" ci/build-lock.pem
+          sha256sum "$APK" | cut -d' ' -f1 > SHA256.txt
+          gh release create "build-${{ github.run_number }}" "$L" SHA256.txt --prerelease --title "Locked test build ${{ github.run_number }}" --notes "Not for download: this file is encrypted, for the developer only. There is no public release yet."
