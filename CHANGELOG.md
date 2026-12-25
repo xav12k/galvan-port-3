@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.9
+- The even frame rate is the usual setting now: 60, 48, 40 or 30, whichever the phone can keep up (48 is new, for 120 Hz displays), and it reacts sooner: a sixth of the pictures late instead of a third. A setting of 60 from an older version is changed to it once; 60 and 30 can still be chosen.
+- Speed: calls between translated functions hand over five values in registers and get three back (calls 0 to 15 % faster, usual code 7 %, in the test on an ARM server).
+- The four little cores get work: background threads may run on them too. The game tries out by itself, on the phone, whether that makes the pictures slower, and keeps what is better (`[perf]` lines in the log).
+- The log says which pictures the heaviest compute work reads and writes.
+
 ## v0.1.8
 - Found the real reason for the 3000 draws a picture in the city: the engine asks for each *movable* object by itself whether it is hidden, and this world is made of movable objects. They go 16 to a draw now, like all others. (0.1.7's change for groups of trees had no effect and is gone.)
 - New frame rate "Steady 30-60": holds 60, 40 or 30, whichever the phone can keep up without overheating.

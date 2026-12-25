@@ -644,6 +644,7 @@ extern "C" int32_t hp_dxgi_create_factory(uint32_t flags, const void* riid, void
 // (paused), and keeps the frame latency waitable object counting when DXVK skips a present
 // (DXGI_STATUS_OCCLUDED, no swap chain): on Windows it is signalled for every Present, and Unity
 // waits on it before each frame.
+extern "C" void usf_perf_paced(void);
 extern "C" void usf_perf_frame(void);   // runtime/src/android_perf.c: frame times for the system's clock hints
 extern "C" unsigned long hp_present_count(void) { return __atomic_load_n(&g_frame, __ATOMIC_RELAXED); }
 static std::atomic<uint32_t> g_st_gp_n{0}, g_st_cp_n{0}, g_st_sp_n{0};
@@ -684,7 +685,7 @@ static void pace_frame_if_capped() {
         }
         const char* st = getenv("W64_FPS_STEADY");
         steady = st && *st == '1' && cap == 60;
-        if (steady) w64_log("[steady] 60, 40 or 30 fps, as the phone can keep it up");
+        if (steady) w64_log("[steady] 60, 48, 40 or 30 fps, as the phone can keep it up (display: %s Hz)", getenv("W64_DISPLAY_HZ") ? getenv("W64_DISPLAY_HZ") : "?");
         if (cap > 0) w64_log("[dxgi] frame pacer active: %d fps (%.2f ms)", cap, 1000.0 / cap);
     }
     if (cap <= 0) return;
@@ -736,7 +737,7 @@ extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t
     else
         hr = reinterpret_cast<HRESULT (*)(void*, UINT, UINT)>(fn)(self, sync, flags);
     hp_wsi_present_end();
-    if (!(flags & DXGI_PRESENT_TEST)) { usf_perf_frame(); pace_frame_if_capped(); }
+    if (!(flags & DXGI_PRESENT_TEST)) { usf_perf_frame(); pace_frame_if_capped(); usf_perf_paced(); }
     uint64_t pt1 = st ? mono_us() : 0;
     static unsigned long n, bad;
     n++;

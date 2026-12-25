@@ -1807,7 +1807,15 @@ replace("src/dxvk/dxvk_context.cpp",
         "        uint32_t hpQe = m_profNextQ++;\n"
         "        m_cmd->cmdWriteTimestamp(VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_profPool, hpQe);\n"
         "        const auto& cs = m_state.cp.shaders.cs;\n"
-        "        m_profEntries.push_back({ 'C', hpQs, hpQe, x, y, z, cs != nullptr ? uint32_t(cs->spirvBytes()) : 0u, 0, 0, cs != nullptr ? cs->debugName() : std::string() });\n"
+        "        std::string hpImgs;                         // what it writes (w) and reads (r)\n"
+        "        if (x * y * z >= 256 && m_state.cp.pipeline != nullptr) for (uint32_t i = 0; i < m_state.cp.pipeline->layout()->bindingCount(); i++) {\n"
+        "          const auto& bd = m_state.cp.pipeline->layout()->binding(i);\n"
+        "          const auto& iv = m_rc[bd.slot].imageView;\n"
+        "          if (iv == nullptr || (bd.type != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && bd.type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) || hpImgs.size() > 200) continue;\n"
+        "          const auto& ii = iv->imageInfo();\n"
+        "          hpImgs += str::format(bd.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ? \" w\" : \" r\", ii.extent.width, \"x\", ii.extent.height, \"x\", std::max(ii.extent.depth, ii.numLayers), \":\", uint32_t(ii.format));\n"
+        "        }\n"
+        "        m_profEntries.push_back({ 'C', hpQs, hpQe, x, y, z, cs != nullptr ? uint32_t(cs->spirvBytes()) : 0u, 0, 0, (cs != nullptr ? cs->debugName() : std::string()) + hpImgs });\n"
         "      }\n")
 replace("src/dxvk/dxvk_context.cpp",
         "      m_cmd->cmdDispatchIndirect(\n"

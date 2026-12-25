@@ -202,7 +202,7 @@ public class Launcher extends Activity {
         return strong == 1;
     }
     private String defaultPreset() { return isStrong() ? "balanced" : "low"; }
-    private int defaultFps() { return 60; }
+    private int defaultFps() { return FPS_STEADY; }
     private String defaultRes() { return isStrong() ? "720" : "540"; }
 
     private void updateSettingButtons() {
@@ -440,6 +440,12 @@ public class Launcher extends Activity {
         for (File d : allImportDirs(this)) d.mkdirs();
         userDir(this).mkdirs();
         saveDir(this);
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!sp.getBoolean("steady_offered", false)) {      /* once, since 0.1.9: the even rate is the usual setting */
+            SharedPreferences.Editor e = sp.edit().putBoolean("steady_offered", true);
+            if (sp.getInt(PREF_FPS, FPS_STEADY) == 60) e.putInt(PREF_FPS, FPS_STEADY);
+            e.apply();
+        }
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -644,7 +650,7 @@ public class Launcher extends Activity {
             o.put("res", "native".equals(res) ? "Native" : res + "p");
             String pre = p.getString(PREF_PRESET, defaultPreset());
             o.put("preset", pre.substring(0, 1).toUpperCase(Locale.ROOT) + pre.substring(1));
-            o.put("fps", p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "STEADY 30-60" : p.getInt(PREF_FPS, defaultFps()) + " FPS");
+            o.put("fps", p.getInt(PREF_FPS, defaultFps()) == FPS_STEADY ? "STEADY" : p.getInt(PREF_FPS, defaultFps()) + " FPS");
             String t = p.getString(PREF_TOUCH, "auto");
             o.put("touch", t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1));
             o.put("driver", driverLabel(p));

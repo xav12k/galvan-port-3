@@ -217,24 +217,19 @@ pub struct Opts {
     /// Calls between translated functions hand over rsp, rcx, rdx, r8, r9 in registers (x1 - x5), and rax, rsp and the return
     /// address come back in x1 - x3. `SeCpu` has them too, as always: only the wait for the value just stored is saved.
     pub regs: bool,
-    /// The registers that a function keeps for its caller are compared after a call instead of taken from memory: the
-    /// processor goes on with the old value at once. (When they differ, the one in `SeCpu` counts.)
-    pub keep: bool,
 }
 
 /// rsp, rcx, rdx, r8, r9: what `Opts::regs` hands over.
 const HANDED: [usize; 5] = [4, 1, 2, 8, 9];
-/// rbx, rbp, rsi, rdi, r12 - r15
-const KEPT: u16 = 0xF0E8;
 
 impl Opts {
-    pub const PLAIN: Opts = Opts { track: false, links: false, stack: false, lse2: false, regs: false, keep: false };
+    pub const PLAIN: Opts = Opts { track: false, links: false, stack: false, lse2: false, regs: false };
 
     /// `SE64_JIT_OPT`: bits 1 track, 2 links, 4 stack, 8 lse2.
     pub fn host() -> Opts {
         static O: OnceLock<Opts> = OnceLock::new();
         *O.get_or_init(|| {
-            let v = std::env::var("SE64_JIT_OPT").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(63);
+            let v = std::env::var("SE64_JIT_OPT").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(31);
             let links = v & 2 != 0 && crate::arena::cells() != 0;
             Opts {
                 track: v & 1 != 0,
@@ -243,7 +238,6 @@ impl Opts {
                 lse2: v & 8 != 0 && host_arm64_caps() & 8 != 0,
                 // (x86-64 has no convention with four results in registers; there it is only the test machine.)
                 regs: v & 16 != 0 && links && cfg!(target_arch = "aarch64"),
-                keep: v & 32 != 0 && links,
             }
         })
     }
@@ -255,7 +249,6 @@ impl Opts {
             | (self.stack as u32) << 2
             | (self.lse2 as u32) << 3
             | (self.regs as u32) << 4
-            | (self.keep as u32) << 5
     }
 }
 
@@ -364,51 +357,6 @@ fn compute_flow(decoded: &DecodedFunction) -> Flow {
         }
     }
     Flow { dirty, stack }
-}
-
-/// Registers that are probably read again, at the start of each block. (Only a hint for `Opts::keep`.)
-fn compute_live_gprs(decoded: &DecodedFunction) -> HashMap<u64, u16> {
-    let mut factory = InstructionInfoFactory::new();
-    // For each block: what it reads before writing, what it writes, where it goes
-    let mut sum: Vec<(u64, u16, u16, Vec<u64>)> = Vec::new();
-    for &start in &decoded.block_starts {
-        let (mut gen_, mut kill, mut to, mut pc) = (0u16, 0u16, Vec::new(), start);
-        while let Some(ins) = decoded.instructions.get(&pc) {
-            if pc != start && decoded.block_starts.contains(&pc) {
-                to.push(pc);
-                break;
-            }
-            let (used, written, _, _) = insn_regs(&mut factory, ins);
-            gen_ |= used & !kill;
-            kill |= written & !used;
-            let (t, next) = successors(ins);
-            to.extend(t);
-            to.extend(decoded.tables.get(&pc).into_iter().flatten().copied());
-            if !next {
-                break;
-            }
-            pc = ins.next_ip();
-            if t.is_some() {
-                to.push(pc);
-                break;
-            }
-        }
-        sum.push((start, gen_, kill, to));
-    }
-    let mut live: HashMap<u64, u16> = sum.iter().map(|b| (b.0, b.1)).collect();
-    loop {
-        let mut again = false;
-        for (start, gen_, kill, to) in sum.iter().rev() {
-            let out = to.iter().fold(0u16, |a, t| a | live.get(t).copied().unwrap_or(0));
-            let v = gen_ | (out & !kill);
-            if live.insert(*start, v) != Some(v) {
-                again = true;
-            }
-        }
-        if !again {
-            return live;
-        }
-    }
 }
 
 fn compute_function_usage(
@@ -1172,7 +1120,6 @@ pub(crate) struct Lowerer<'a, 'b> {
     pub(crate) sig_tail_guest: cranelift_codegen::ir::SigRef,
     pub(crate) sig_cpu_i32: cranelift_codegen::ir::SigRef,
     pub(crate) sig_fn: cranelift_codegen::ir::SigRef,
-    pub(crate) live_gprs: HashMap<u64, u16>,
     pub(crate) sig_poll: cranelift_codegen::ir::SigRef,
     pub(crate) sig_finish: cranelift_codegen::ir::SigRef,
     pub(crate) sig_cmpxchg: cranelift_codegen::ir::SigRef,
@@ -2286,46 +2233,12 @@ impl<'a, 'b> Lowerer<'a, 'b> {
 
         self.b.switch_to_block(ok_blk);
         self.b.seal_block(ok_blk);
-        // The registers that every ordinary function gives back as they were, as far as they are needed again
-        let kept: Vec<(usize, Value)> = if self.opts.keep {
-            let want = KEPT & self.usage.used_gprs & self.live_gprs.get(&resume_pc).copied().unwrap_or(0);
-            (0..16).filter(|i| want & (1 << i) != 0).map(|i| (i, self.b.use_var(self.regs[i]))).collect()
-        } else {
-            Vec::new()
-        };
         self.after_call();
         if let Some((rax, sp)) = back {
             if self.usage.used_gprs & 1 != 0 {
                 self.b.def_var(self.regs[0], rax);
             }
             self.b.def_var(self.regs[4], sp);
-        }
-        if !kept.is_empty() {
-            let mut diff: Option<Value> = None;
-            for (i, old) in &kept {
-                let new = self.b.use_var(self.regs[*i]);
-                let x = self.b.ins().bxor(new, *old);
-                diff = Some(match diff {
-                    Some(d) => self.b.ins().bor(d, x),
-                    None => x,
-                });
-            }
-            let same = self.b.create_block();
-            let go = self.b.create_block();
-            let other = self.b.create_block();
-            self.b.set_cold_block(other);
-            self.b.ins().brif(diff.unwrap(), other, &[], same, &[]);
-            self.b.switch_to_block(other);
-            self.b.seal_block(other);
-            self.b.ins().jump(go, &[]);
-            self.b.switch_to_block(same);
-            self.b.seal_block(same);
-            for (i, old) in &kept {
-                self.b.def_var(self.regs[*i], *old);
-            }
-            self.b.ins().jump(go, &[]);
-            self.b.switch_to_block(go);
-            self.b.seal_block(go);
         }
     }
 
@@ -4909,7 +4822,6 @@ pub fn compile_with(
             sig_tail_guest,
             sig_cpu_i32,
             sig_fn,
-            live_gprs: if opts.keep { compute_live_gprs(decoded) } else { HashMap::new() },
             sig_poll,
             sig_finish,
             sig_cmpxchg,

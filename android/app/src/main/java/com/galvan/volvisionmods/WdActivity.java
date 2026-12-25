@@ -289,8 +289,8 @@ public class WdActivity extends SDLActivity {
 
         /* Graphics preset & FPS cap */
         String preset = (in != null && in.hasExtra("gfx_preset")) ? in.getStringExtra("gfx_preset") : prefs.getString(Launcher.PREF_PRESET, "balanced");
-        int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", 60) : prefs.getInt(Launcher.PREF_FPS, 60);
-        boolean steady = fpsCap == Launcher.FPS_STEADY;   /* 60, 40 or 30, as the phone can keep it up (steady.c) */
+        int fpsCap = (in != null && in.hasExtra("fps_cap")) ? in.getIntExtra("fps_cap", Launcher.FPS_STEADY) : prefs.getInt(Launcher.PREF_FPS, Launcher.FPS_STEADY);
+        boolean steady = fpsCap == Launcher.FPS_STEADY;   /* 60, 48, 40 or 30, as the phone can keep it up (steady.c) */
         if (steady) fpsCap = 60;
         nativeSetenv("W64_FPS_STEADY", steady ? "1" : "0");
         nativeSetenv("W64_GFX_PRESET", preset);
@@ -304,7 +304,10 @@ public class WdActivity extends SDLActivity {
         nativeSetenv("W64_FPS_CAP", String.valueOf(fpsCap));
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
         /* Most 120 Hz OLED panels reject 30 Hz and fall back to 120 Hz; request 60 Hz (exact 2x divider) for 30 FPS. */
-        lp.preferredRefreshRate = steady ? 120f : (fpsCap <= 30) ? 60f : (float) fpsCap;
+        float hz = 60f;
+        for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) hz = Math.max(hz, m.getRefreshRate());
+        nativeSetenv("W64_DISPLAY_HZ", String.valueOf(Math.round(hz)));
+        lp.preferredRefreshRate = steady ? (hz >= 110f ? 120f : 60f) : (fpsCap <= 30) ? 60f : (float) fpsCap;
         getWindow().setAttributes(lp);
 
         /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */

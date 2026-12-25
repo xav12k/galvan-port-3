@@ -30,6 +30,7 @@ int32_t usf_main_tid(void) { return (int32_t)getpid(); }
 void usf_perf_thread(void) {}
 void usf_perf_frame(void) {}
 void usf_perf_named(const char *n) { (void)n; }
+void usf_perf_paced(void) {}
 #else
 #include <dirent.h>
 #include <dlfcn.h>
@@ -137,10 +138,63 @@ void usf_perf_thread(void) {
     pthread_mutex_unlock(&lock);
 }
 
+/* The four little cores had only the sound to do (0.1.8's log). Now Unreal's background workers and everything else that is not the
+ * picture's own chain (game, render, RHI and foreground threads, DXVK, the driver) may use every core but the prime one; Android
+ * places them. A frame can wait for a background worker, and on a little core that takes longer, so for the workers it is
+ * tried out in the game: 8 stretches of 6 s, in turn with and without the little cores; they stay off them only where that makes
+ * the pictures slower by more than 4 %. W64_LITTLE=0: never, 1: always. */
+static int32_t workers[32];
+static int nworkers, spread = 1;
+static cpu_set_t wide;                                    /* every core but the prime one */
+static int64_t paced_at;
+
+static void place_workers(int on) {
+    spread = on;
+    for (int i = 0; i < nworkers; i++) sched_setaffinity(workers[i], sizeof wide, on ? &wide : have_prime ? &rest : &fast);
+}
+static void try_out(int64_t t, int64_t busy) {
+    static int64_t start, again, sum[2], n[2], cur, curn;
+    static int step = -1;
+    if (!nworkers || t < again) return;
+    if (step < 0) { if (busy < 9000000) return; step = 0; start = t; cur = curn = 0; sum[0] = sum[1] = n[0] = n[1] = 0; place_workers(1); return; }
+    if (t - start > 500000000 && busy < 200000000) { cur += busy; curn++; }          /* (not the change itself, not a loading pause) */
+    if (t - start < 6500000000LL) return;
+    int ok = curn > 60 && cur / curn > 9000000;           /* a menu, a film or a calm place says nothing */
+    if (ok) { sum[spread] += cur / curn; n[spread]++; step++; }
+    start = t; cur = curn = 0;
+    if (step < 8) { if (ok) place_workers(!(step & 1)); return; }
+    double with = (double)sum[1] / n[1] / 1e6, without = (double)sum[0] / n[0] / 1e6;
+    place_workers(with <= without * 1.04);
+    w64_log("[perf] %d background threads: a picture takes %.2f ms with the little cores, %.2f ms without: %s", nworkers, with, without,
+            spread ? "all 8 cores" : "fast cores only");
+    step = -1;
+    again = t + 300000000000LL;
+}
+void usf_perf_paced(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); paced_at = (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec; }
+
+static void help_thread(const char *name) {
+    static const char *const chain[] = { "GameThread", "RenderThread", "RHI", "Foreground", "dxvk", "SDL" };
+    const char *l = getenv("W64_LITTLE");
+    if (l && *l == '0') return;
+    for (size_t i = 0; i < sizeof chain / sizeof *chain; i++) if (!strncmp(name, chain[i], strlen(chain[i]))) return;
+    pthread_mutex_lock(&lock);
+    wide = little;
+    for (int i = 0; i < 32; i++) if (CPU_ISSET(i, have_prime ? &rest : &fast)) CPU_SET(i, &wide);
+    int worker = !strncmp(name, "Background", 10), new_ = 1;
+    int32_t me = gettid();
+    for (int i = 0; i < nworkers; i++) if (workers[i] == me) new_ = 0;
+    if (worker && new_ && nworkers < 32 && !(l && *l == '1')) workers[nworkers++] = me;
+    int ok = sched_setaffinity(0, sizeof wide, worker && !spread ? (have_prime ? &rest : &fast) : &wide) == 0;
+    pthread_mutex_unlock(&lock);
+    static int told;
+    if (ok && told++ < 40) w64_log("[perf] %s may use the little cores too", name);
+}
+
 /* A thread has told its name. Unreal's sound mixer (a sixth of a mid core, always, with 85 ms of sound in reserve) goes to the
  * little cores: less heat, and the mid cores' time is for the picture. USF_AUDIO_FAST=1: as before. */
 void usf_perf_named(const char *name) {
-    if (off || !have_little || !name || strncmp(name, "AudioMixerRende", 15) || getenv("USF_AUDIO_FAST")) return;
+    if (off || !have_little || !name) return;
+    if (strncmp(name, "AudioMixerRende", 15) || getenv("USF_AUDIO_FAST")) { help_thread(name); return; }
     if (sched_setaffinity(0, sizeof little, &little) == 0) w64_log("[perf] sound mixer on the little cores");
 }
 
@@ -240,6 +294,7 @@ void usf_perf_frame(void) {
     if (!off && inited) {
         int64_t t = now_ns();
         if (t - swept > 2000000000LL) { swept = t; sweep(); }
+        if (paced_at && t > paced_at) try_out(t, t - paced_at);
     }
     if (off || !report) { if (!inited) { pthread_mutex_lock(&lock); if (!inited) init(); pthread_mutex_unlock(&lock); } return; }
     int64_t t = now_ns(), d = last ? t - last : 0;
