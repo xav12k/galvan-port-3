@@ -413,7 +413,10 @@ static uint32_t make_source(CPU *c, uint64_t url16, uint64_t bs, uint64_t otype,
     w64_host_path(w, host, sizeof host);
     mfd_info_t in;
     w64_log("[mf] open %s", w);
+    void hitch_add(int kind, uint64_t t0);                           /* hitch.c */
+    uint64_t t0 = w64_now_ns();
     int bad = access(host, R_OK) != 0 || mfd_probe(host, &in) != 0;
+    hitch_add(4, t0);
     if (bad && bs) {
         /* not a file of its own (inside the game's archive): copy the game's stream */
         static int nr;

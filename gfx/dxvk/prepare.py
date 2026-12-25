@@ -492,6 +492,7 @@ replace(PCC,
         "    if (out && out.write(buf.data(), std::streamsize(sz))) {\n"
         "      out.close();\n"
         "      std::rename(tmp.c_str(), m_path.c_str());\n"
+        "      Logger::warn(str::format(\"hp: saved VkPipelineCache (\", sz >> 10, \" KB)\"));\n"
         "    }\n"
         "  }")
 replace(PCC,
@@ -1715,7 +1716,7 @@ replace("src/dxvk/dxvk_context.cpp",
         "    m_profFrame++;\n"
         "    if (m_profSnap && m_profPool) {\n"
         "      this->flushCommandList();\n"
-        "      m_device->waitForIdle();\n"
+        "      { HpLate late(HpLate::Measure); m_device->waitForIdle(); }\n"
         "      uint32_t nq = m_profNextQ;\n"
         "      std::vector<uint64_t> ts(nq, 0);\n"
         "      double periodMs = double(m_device->adapter()->deviceProperties().limits.timestampPeriod) * 1e-6;\n"
@@ -2020,12 +2021,45 @@ replace("src/d3d11/d3d11_swapchain.cpp",
         "  }\n\n\n"
         "  HRESULT D3D11SwapChain::PresentImage(UINT SyncInterval) {\n")
 
+# ---- Why a picture is late (runtime/src/hitch.c), and names for DXVK's threads (all were called like the thread that made them) ---
+shutil.copy2(here / "hp_late.h", args.output / "src/util/hp_late.h")
+for f, inc in (("src/d3d11/d3d11_context_imm.cpp", '#include "d3d11_context_imm.h"\n'), ("src/d3d11/d3d11_swapchain.cpp", '#include "d3d11_swapchain.h"\n'),
+               ("src/d3d11/d3d11_shader.cpp", '#include "d3d11_shader.h"\n'), ("src/dxvk/dxvk_memory.cpp", '#include "dxvk_memory.h"\n'),
+               ("src/dxvk/dxvk_context.cpp", '#include "dxvk_context.h"\n')):
+    replace(f, inc, inc + '#include "../util/hp_late.h"\n')
+replace("src/d3d11/d3d11_context_imm.cpp",
+        "    // Determine access type to wait for based on map mode\n    DxvkAccess access = MapType == D3D11_MAP_READ\n",
+        "    HpLate late(HpLate::Data);\n    // Determine access type to wait for based on map mode\n    DxvkAccess access = MapType == D3D11_MAP_READ\n")
+replace("src/d3d11/d3d11_context_imm.cpp",
+        "    HRESULT hr = query->GetData(pData, GetDataFlags);\n",
+        "    HRESULT hr = query->GetData(pData, GetDataFlags);\n"
+        "    // (asked again and again until the answer is there: from the first \"not yet\" to the answer)\n"
+        "    // Only without a pause between the questions: one asked once a picture holds nobody up.\n"
+        "    static thread_local uint64_t hpSince = 0, hpLast = 0;\n"
+        "    if (hitch_add && (hr == S_FALSE || hpSince)) {\n"
+        "      const uint64_t t = w64_now_ns();\n"
+        "      if (t - hpLast > 3000000) hpSince = 0;\n"
+        "      if (hr != S_FALSE) { if (hpSince) hitch_add(HpLate::Hidden, hpSince); hpSince = 0; }\n"
+        "      else if (!hpSince) hpSince = t;\n"
+        "      hpLast = t;\n"
+        "    }\n")
+replace(SW, "    // Wait for the sync event so that we respect the maximum frame latency\n",
+        "    HpLate late(HpLate::Chip);\n    // Wait for the sync event so that we respect the maximum frame latency\n")
+replace(SW, "    // Recreate swap chain if the previous present call failed\n",
+        "    HpLate late(HpLate::Chip);\n    // Recreate swap chain if the previous present call failed\n")
+replace("src/d3d11/d3d11_shader.cpp", "    const std::string name = pShaderKey->toString();\n",
+        "    HpLate late(HpLate::Shader);\n    const std::string name = pShaderKey->toString();\n")
+replace("src/dxvk/dxvk_memory.cpp", "    VkMemoryPriorityAllocateInfoEXT prio;\n", "    HpLate late(HpLate::Memory);\n    VkMemoryPriorityAllocateInfoEXT prio;\n")
+replace("src/util/platform/util_env_linux.cpp", "  void setThreadName(const std::string& name) {\n  }\n",
+        "  void setThreadName(const std::string& name) {\n    ::pthread_setname_np(::pthread_self(), name.substr(0, 15).c_str());\n  }\n")
+replace("src/util/platform/util_env_linux.cpp", '#include "util_env.h"\n', '#include "util_env.h"\n#include <pthread.h>\n')
+
 # ---- Where the chip was when the driver stopped (hp_trace.cpp) ---
 shutil.copy2(here / "hp_trace.h", args.output / "src/dxvk/hp_trace.h")
 CX = "src/dxvk/dxvk_context.cpp"
 replace("src/dxvk/dxvk_cmdlist.h", "    void cmdWriteTimestamp(\n", "    VkCommandBuffer hpExec() const { return m_execBuffer; }\n\n    void cmdWriteTimestamp(\n")
 replace("src/dxvk/dxvk_context.h", "    int32_t m_profOpenRp = -1;\n", "    int32_t m_profOpenRp = -1;\n    uint32_t m_hpTraceRp = 0;\n    uint64_t m_hpTraceDraws = 0;\n")
-replace(CX, '#include "dxvk_context.h"\n', '#include "dxvk_context.h"\n#include "hp_trace.h"\n')
+replace(CX, '#include "../util/hp_late.h"\n', '#include "../util/hp_late.h"\n#include "hp_trace.h"\n')
 replace(CX, "    m_cmd->cmdBeginRenderPass(&info,\n      VK_SUBPASS_CONTENTS_INLINE);\n",
         "    m_hpTraceRp = hpTraceBegin(m_device.ptr(), m_cmd->hpExec(), 'G', fbSize.width, fbSize.height, framebuffer->numAttachments());\n"
         "    m_hpTraceDraws = m_cmd->statCounters().getCtr(DxvkStatCounter::CmdDrawCalls);\n"

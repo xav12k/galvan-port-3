@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.2
+- The render thread no longer waits for the graphics chip's "is it hidden?" answers of the picture just before, but takes those from one picture earlier (`r.NumBufferedOcclusionQueries=2`, as Unreal does on phones).
+- The log names the cause of late pictures (`[late]`): which threads worked, and what was compiled, translated, loaded or waited for; every 30 s a summary with all causes.
+- DXVK's threads have their own names in the log.
+
 ## v0.2.1
 - Fixed: with frame generation the picture was stretched twice (Android 12 and newer).
 - Fixed: "Steady" went down to 30 although the phone had time to spare. It looks at the real frame rate now, asks for the graphics chip's highest clock before it lowers the rate, and does not go below 40.

@@ -155,6 +155,10 @@ public class WdActivity extends SDLActivity {
             "r.Shadow.Virtual.Enable=0", "r.Nanite=0", "r.MegaLights.Allow=0", "r.HairStrands.Enable=0", "r.RayTracing=0",
             /* NVIDIA's sharpening upscaler, a plugin that the game turns on: 2 to 4 ms of every picture, a fifth of all the graphics
              * work (0.2.0's log: the compute work that reads two 2x64 tables). The engine's own way costs a tenth of it. */
+            /* "Is it hidden?" is asked for each object and by default the render thread waits for the answers from the picture just
+             * before: a chain through every thread and the chip, in which nothing is busy and 30 a second are not reached. With 2 it
+             * takes the answers from one picture earlier, as Unreal does on phones. */
+            "r.NumBufferedOcclusionQueries=2",
             "r.NIS.Enable=" + (high ? 1 : 0), "r.NIS.Upscaling=" + (high ? 1 : 0), "r.Upscale.Quality=3",
             "r.VSync=0", "r.FinishCurrentFrame=0", "r.MotionBlurQuality=0", "r.DepthOfFieldQuality=0", "r.LightShaftQuality=0",
             "r.AntiAliasingMethod=" + (low ? 1 : 2), "r.ScreenPercentage=" + scale, "t.MaxFPS=" + fps,

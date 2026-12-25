@@ -322,8 +322,10 @@ static void CreateFileA_(CPU *c)
     RET(open_file(p, AU(1), AU(4), AU(5)));
 }
 
+void hitch_add(int kind, uint64_t t0);                    /* hitch.c */
 static void ReadFile_(CPU *c)
 {
+    uint64_t t0 = w64_now_ns();
     fobj_t *o = fobj(A(0));
     if (!o) { w64_set_last_error(ERROR_INVALID_HANDLE); RET(0); }
     uint64_t ov = A(4);
@@ -335,6 +337,7 @@ static void ReadFile_(CPU *c)
     } else {
         n = read(o->fd, AP(1), AU(2));
     }
+    hitch_add(3, t0);
     if (n < 0) { w64_set_last_error(errno_to_win(errno)); if (A(3)) wr32(A(3), 0); RET(0); }
     if (A(3)) wr32(A(3), (uint32_t)n);
     if (ov && n == 0 && AU(2)) { w64_set_last_error(38 /* ERROR_HANDLE_EOF */); RET(0); }

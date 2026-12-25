@@ -654,7 +654,11 @@ static int stutter_on() {
     if (on < 0) on = getenv("HP_STUTTER") && atoi(getenv("HP_STUTTER")) != 0 ? 1 : 0;
     return on;
 }
+extern "C" void hitch_add(int kind, uint64_t t0);            // runtime/src/hitch.c: the causes of late pictures
+extern "C" void hitch_frame(uint64_t now, int fps);
+static uint64_t mono_ns();
 extern "C" void hp_stutter_add_pipe(int is_compute, uint64_t us) {
+    hitch_add(is_compute ? 1 : 0, mono_ns() - us * 1000);
     if (!stutter_on()) return;
     if (is_compute) { g_st_cp_n.fetch_add(1, std::memory_order_relaxed); g_st_cp_us.fetch_add(us, std::memory_order_relaxed); }
     else            { g_st_gp_n.fetch_add(1, std::memory_order_relaxed); g_st_gp_us.fetch_add(us, std::memory_order_relaxed); }
@@ -691,6 +695,7 @@ static void pace_frame_if_capped() {
     if (cap <= 0) return;
     static uint64_t next_ns = 0;
     cap = usf_rate(mono_ns(), cap, steady);
+    hitch_frame(mono_ns(), cap);
     const uint64_t period_ns = 1000000000ull / (uint64_t)cap;
     uint64_t now = mono_ns();
     if (next_ns == 0 || now > next_ns + period_ns) {
