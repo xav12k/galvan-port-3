@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "mf_decode.h"
 #include "w64.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,59 @@ static void to_yuy2(uint8_t *out, int w, int h, const uint8_t *y, int ys, const 
     }
 }
 
+/* The same at half the width and height (out: w x h, in: twice that). A film of 2040x1152 on a picture of 1280x576 is four times the
+ * bytes to copy, to hand to the game and to give to the graphics chip, 30 times a second, for nothing. */
+static void to_yuy2_half(uint8_t *out, int w, int h, const uint8_t *y, int ys, const uint8_t *u, const uint8_t *v, int uvs, int uv_step)
+{
+    int aw = (w + 15) & ~15, pairs = w / 2;
+    for (int r = 0; r < h; r++) {
+        uint8_t *restrict o = out + (size_t)r * (size_t)aw * 2;
+        const uint8_t *restrict a = y + (size_t)(2 * r) * (size_t)ys, *restrict b = a + ys;
+        const uint8_t *restrict uu = u + (size_t)r * (size_t)uvs, *restrict vv = v + (size_t)r * (size_t)uvs;
+        for (int i = 0; i < pairs; i++) {
+            o[4 * i] = (uint8_t)((a[4 * i] + a[4 * i + 1] + b[4 * i] + b[4 * i + 1] + 2) >> 2);
+            o[4 * i + 2] = (uint8_t)((a[4 * i + 2] + a[4 * i + 3] + b[4 * i + 2] + b[4 * i + 3] + 2) >> 2);
+        }
+        if (uv_step == 2) for (int i = 0; i < pairs; i++) { o[4 * i + 1] = (uint8_t)((uu[4 * i] + uu[4 * i + 2] + 1) >> 1); o[4 * i + 3] = (uint8_t)((vv[4 * i] + vv[4 * i + 2] + 1) >> 1); }
+        else for (int i = 0; i < pairs; i++) { o[4 * i + 1] = (uint8_t)((uu[2 * i] + uu[2 * i + 1] + 1) >> 1); o[4 * i + 3] = (uint8_t)((vv[2 * i] + vv[2 * i + 1] + 1) >> 1); }
+        for (int i = pairs * 2; i < aw; i += 2) { o[2 * i] = 16; o[2 * i + 1] = 128; o[2 * i + 2] = 16; o[2 * i + 3] = 128; }
+    }
+}
+static void picture(int half, uint8_t *out, int w, int h, const uint8_t *y, int ys, const uint8_t *u, const uint8_t *v, int uvs, int uv_step)
+{
+    if (half) to_yuy2_half(out, w / 4 * 2, h / 2, y, ys, u, v, uvs, uv_step);
+    else to_yuy2(out, w, h, y, ys, u, v, uvs, uv_step);
+}
+static int want_half(int w, int h)
+{
+    int sw = 0, sh = 0;
+    const char *e = getenv("W64_RENDER_SIZE");
+    if (!e || sscanf(e, "%dx%d", &sw, &sh) != 2) return 0;
+    if (sh > sw) { int t = sw; sw = sh; sh = t; }
+    return w >= 640 && h % 4 == 0 && sh > 0 && h / 2 >= sh * 9 / 10;
+}
+
+/* The game opens each film twice, one after the other: what is in it is looked up once. */
+static int probe_file(const char *path, mfd_info_t *in);
+int mfd_probe(const char *path, mfd_info_t *in)
+{
+    static struct { char path[300]; mfd_info_t in; } seen[16];
+    static int n;
+    static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+    int r = -1, found = 0;
+    pthread_mutex_lock(&m);
+    for (int i = 0; i < 16 && !found; i++) if (seen[i].path[0] && !strcmp(seen[i].path, path) && !strstr(path, "/Temp/film")) { *in = seen[i].in; found = 1; }
+    pthread_mutex_unlock(&m);
+    if (found) return 0;
+    r = probe_file(path, in);
+    if (r) return r;
+    if (in->has_video && want_half(in->width, in->height)) { in->half = 1; in->width = in->width / 4 * 2; in->height /= 2; }
+    pthread_mutex_lock(&m);
+    if (strlen(path) < sizeof seen[0].path) { int i = n++ & 15; strcpy(seen[i].path, path); seen[i].in = *in; }
+    pthread_mutex_unlock(&m);
+    return 0;
+}
+
 #ifdef __ANDROID__
 #include <media/NdkMediaExtractor.h>
 #include <media/NdkMediaCodec.h>
@@ -35,6 +89,7 @@ static void to_yuy2(uint8_t *out, int w, int h, const uint8_t *y, int ys, const 
 struct mfd {
     AMediaExtractor *ex;
     AMediaCodec *co;
+    int half;
     int fd, video, in_end, out_end, w, h, cw, ch, stride, slice, color, bad;
     const volatile int *stop;
     ssize_t held;                       /* the output buffer that `data` points into (sound) */
@@ -76,7 +131,7 @@ static AMediaExtractor *open_file(const char *path, int *fd)
     return ex;
 }
 
-int mfd_probe(const char *path, mfd_info_t *in)
+static int probe_file(const char *path, mfd_info_t *in)
 {
     memset(in, 0, sizeof *in);
     int fd;
@@ -139,7 +194,8 @@ mfd_t *mfd_open(const char *path, int video, const volatile int *stop)
     }
     if (!d->co) { mfd_close(d); return NULL; }
     d->stride = d->cw = d->w; d->slice = d->ch = d->h;
-    if (video) { d->pic_n = (size_t)((d->w + 15) & ~15) * 2 * (size_t)d->h; d->pic = malloc(d->pic_n); }
+    d->half = video && want_half(d->w, d->h);
+    if (video) { int pw = d->half ? d->w / 4 * 2 : d->w, ph = d->half ? d->h / 2 : d->h; d->pic_n = (size_t)((pw + 15) & ~15) * 2 * (size_t)ph; d->pic = malloc(d->pic_n); }
     return d;
 }
 
@@ -212,15 +268,15 @@ int mfd_next(mfd_t *d, int64_t *pts, int want, uint8_t **data, size_t *size)
         *data = d->pic; *size = d->pic_n;
         if (want && !d->plan) plan_of(d, (size_t)o, cap);
         if (want && d->plan == 1)
-            to_yuy2(d->pic, d->w, d->h, whole + d->off[0], d->row[0], whole + d->off[1], whole + d->off[2], d->row[1], d->col[1]);
+            picture(d->half, d->pic, d->w, d->h, whole + d->off[0], d->row[0], whole + d->off[1], whole + d->off[2], d->row[1], d->col[1]);
         else if (want) {
             int planar = d->color == 19;                    /* COLOR_FormatYUV420Planar; all others here are NV12 */
             size_t ylen = (size_t)d->stride * (size_t)d->slice;
             int cs = planar ? d->stride / 2 : d->stride, w = d->cw < d->w ? d->cw : d->w, h = d->ch < d->h ? d->ch : d->h;
             size_t need = ylen + (size_t)cs * (size_t)(h / 2) + (planar ? (size_t)cs * (size_t)(d->slice / 2) : 0);
             if (need > cap - (size_t)bi.offset + (size_t)d->stride) { if (!d->bad++) w64_log("[mf] a picture is smaller than its format says: %zu < %zu", cap, need); }
-            else if (planar) to_yuy2(d->pic, w, h, b, d->stride, b + ylen, b + ylen + (size_t)cs * (size_t)(d->slice / 2), cs, 1);
-            else to_yuy2(d->pic, w, h, b, d->stride, b + ylen, b + ylen + 1, cs, 2);
+            else if (planar) picture(d->half, d->pic, w, h, b, d->stride, b + ylen, b + ylen + (size_t)cs * (size_t)(d->slice / 2), cs, 1);
+            else picture(d->half, d->pic, w, h, b, d->stride, b + ylen, b + ylen + 1, cs, 2);
         }
         AMediaCodec_releaseOutputBuffer(d->co, (size_t)o, false);
         return 1;
@@ -240,9 +296,9 @@ void mfd_close(mfd_t *d)
 
 #else   /* ---- a PC: ffmpeg ---- */
 
-struct mfd { FILE *p; char path[1024]; int video; mfd_info_t in; uint8_t *raw, *pic; size_t raw_n, pic_n; int64_t pos, base; const volatile int *stop; };
+struct mfd { FILE *p; int fw, fh; char path[1024]; int video; mfd_info_t in; uint8_t *raw, *pic; size_t raw_n, pic_n; int64_t pos, base; const volatile int *stop; };
 
-int mfd_probe(const char *path, mfd_info_t *in)
+static int probe_file(const char *path, mfd_info_t *in)
 {
     memset(in, 0, sizeof *in);
     char cmd[2300], l[512];
@@ -277,7 +333,8 @@ mfd_t *mfd_open(const char *path, int video, const volatile int *stop)
     mfd_t *d = calloc(1, sizeof *d);
     snprintf(d->path, sizeof d->path, "%s", path); d->video = video; d->stop = stop;
     if (mfd_probe(path, &d->in)) { free(d); return NULL; }
-    d->raw_n = video ? (size_t)d->in.width * (size_t)d->in.height * 3 / 2 : (size_t)d->in.channels * 2 * 1024;
+    d->fw = d->in.half ? d->in.width * 2 : d->in.width; d->fh = d->in.half ? d->in.height * 2 : d->in.height;
+    d->raw_n = video ? (size_t)d->fw * (size_t)d->fh * 3 / 2 : (size_t)d->in.channels * 2 * 1024;
     d->pic_n = (size_t)((d->in.width + 15) & ~15) * 2 * (size_t)d->in.height;
     d->raw = malloc(d->raw_n); d->pic = malloc(d->pic_n + 1);
     start(d, 0);
@@ -291,7 +348,7 @@ int mfd_next(mfd_t *d, int64_t *pts, int want, uint8_t **data, size_t *size)
     if (d->video ? n < d->raw_n : n == 0) return 0;
     if (d->video) {
         *pts = d->base + (int64_t)((double)d->pos++ * 1e6 / d->in.fps);
-        if (want) to_yuy2(d->pic, d->in.width, d->in.height, d->raw, d->in.width, d->raw + (size_t)d->in.width * (size_t)d->in.height, d->raw + (size_t)d->in.width * (size_t)d->in.height + 1, d->in.width, 2);
+        if (want) picture(d->in.half, d->pic, d->fw, d->fh, d->raw, d->fw, d->raw + (size_t)d->fw * (size_t)d->fh, d->raw + (size_t)d->fw * (size_t)d->fh + 1, d->fw, 2);
         *data = d->pic; *size = d->pic_n;
     } else {
         *pts = d->base + d->pos * 1000000 / d->in.rate;

@@ -12,6 +12,7 @@
 #define _GNU_SOURCE
 #include "w64.h"
 #include "mf_decode.h"
+#include "film.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -118,6 +119,7 @@ struct session {
     int gen, clock_told, preroll, shut;
     int64_t base_us, start_us, t0_ns, end_us;
     double rate;
+    film_clock_t film;
     stream_t *st[4]; int nst;
     uint64_t cb, cb_state;              /* the waiting BeginGetEvent */
     qev_t *ev, **evt; qclk_t *clk, **clkt;
@@ -602,7 +604,7 @@ static void *stream_thread(void *u)
     if (!d) w64_log("[mf] no decoder for the %s", st->video ? "picture" : "sound");
     int gen = 0, fresh = 1, skipped = 0, given = 0, dropped = 0;
     int64_t last = -1, step = st->video ? (int64_t)(1e6 / (st->info.fps > 1 ? st->info.fps : 30)) : 0;
-    int64_t lead = st->video ? 15000 : 120000;
+    int64_t lead = st->video ? 45000 : 120000;
     pthread_mutex_lock(&mu);
     while (!st->quit) {
         if (s->state != S_RUNNING || (st->eos && st->eos_gen == s->gen)) { pthread_cond_wait(&cv, &mu); continue; }
@@ -655,6 +657,7 @@ static void *stream_thread(void *u)
         int64_t dur = st->video ? step : (int64_t)(n / 2 / (size_t)st->info.channels) * 1000000 / st->info.rate;
         guid_t major = st->video ? VideoType : AudioType;
         gcall(c, st->cb, 9, 6, P(&major), (uint64_t)0, (uint64_t)(pts * 10), (uint64_t)(dur * 10), P(data), (uint64_t)n);
+        if (st->video) film_given(st->info.width, st->info.height, st->info.fps);
         if (!given++) w64_log("[mf] first %s given to the game (%zu bytes)", st->video ? "picture" : "sound", n);
         pthread_mutex_lock(&mu);
     }
@@ -798,12 +801,23 @@ static void g_End(CPU *c) { mfo *r = mine(A(1)); if (!r || !r->r_ev) { wr64(A(2)
 static void g_Get(CPU *c) { RET(MF_E_NO_EVENTS); }
 
 /* ---- clock, rate ---- */
+#define SEEN(expr) session_t *s = ((mfo *)AP(0))->s; pthread_mutex_lock(&mu); int64_t t = seen_us(s) * 10; pthread_mutex_unlock(&mu); expr
 #define CLK(expr) session_t *s = ((mfo *)AP(0))->s; pthread_mutex_lock(&mu); int64_t t = clock_us(s) * 10; int run = s->state; pthread_mutex_unlock(&mu); (void)t; (void)run; expr
+/* the time as the game sees it: with a picture that is on the screen it goes on by whole pictures (film.c) */
+static int64_t seen_us(session_t *s)          /* mu held */
+{
+    int64_t t = clock_us(s);
+    stream_t *v = NULL;
+    for (int i = 0; i < s->nst; i++) if (s->st[i]->video) v = s->st[i];
+    if (s->state != S_RUNNING || s->preroll || !v) { s->film.gen = 0; return t; }
+    t = film_time(&s->film, t, s->gen, s->rate, v->info.fps);
+    return s->end_us && t > s->end_us ? s->end_us : t;
+}
 static void k_Chars(CPU *c) { wr32(A(1), 2 | 4); RET(OK_); }
-static void k_Correlated(CPU *c) { CLK(wr64(A(2), (uint64_t)t); wr64(A(3), w64_qpc()); RET(OK_)); }
+static void k_Correlated(CPU *c) { SEEN(wr64(A(2), (uint64_t)t); wr64(A(3), w64_qpc()); RET(OK_)); }
 static void k_Key(CPU *c) { wr32(A(1), 0); RET(OK_); }
 static void k_State(CPU *c) { CLK(wr32(A(2), run == S_RUNNING ? 1 : run == S_PAUSED ? 3 : 2); RET(OK_)); }
-static void k_Time(CPU *c) { CLK(wr64(A(1), (uint64_t)t); RET(OK_)); }
+static void k_Time(CPU *c) { SEEN(wr64(A(1), (uint64_t)t); RET(OK_)); }
 static void c_SetRate(CPU *c)                 /* (this, thin, float) */
 {
     float r = AF(2);

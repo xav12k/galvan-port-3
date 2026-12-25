@@ -436,7 +436,7 @@ static void put_msg(uint64_t p, const qmsg_t *m)
 static void PeekMessageW_(CPU *c)
 {
     qmsg_t m;
-    if (!q_take(&m, A(1), AU(2), AU(3), (int)(w64_arg(c, 4) & 1))) RET(0);
+    if (!q_take(&m, A(1), AU(2), AU(3), (int)(w64_arg(c, 4) & 1))) { void film_tick(void); film_tick(); RET(0); }     /* film.c */
     put_msg(A(0), &m);
     RET(1);
 }

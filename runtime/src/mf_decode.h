@@ -8,6 +8,7 @@ typedef struct {
     int width, height, rate, channels;
     double fps;
     int64_t duration_us;
+    int half;                 /* given out at half its width and height (more would not be seen on this screen) */
 } mfd_info_t;
 typedef struct mfd mfd_t;
 int    mfd_probe(const char *path, mfd_info_t *info);                          /* 0: a file we can play */

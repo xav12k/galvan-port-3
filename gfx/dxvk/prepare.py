@@ -2054,6 +2054,17 @@ replace("src/util/platform/util_env_linux.cpp", "  void setThreadName(const std:
         "  void setThreadName(const std::string& name) {\n    ::pthread_setname_np(::pthread_self(), name.substr(0, 15).c_str());\n  }\n")
 replace("src/util/platform/util_env_linux.cpp", '#include "util_env.h"\n', '#include "util_env.h"\n#include <pthread.h>\n')
 
+# ---- Is a film on the screen? (runtime/src/film.c) ---
+replace("src/d3d11/d3d11_context.cpp", '#include "d3d11_context.h"\n', '#include "d3d11_context.h"\nextern "C" { extern volatile int film_w, film_h; void film_seen(void); }\n')
+replace("src/d3d11/d3d11_context.cpp",
+        "      auto resView = static_cast<D3D11ShaderResourceView*>(ppResources[i]);\n      \n      if (Bindings.views[StartSlot + i] != resView) {\n",
+        "      auto resView = static_cast<D3D11ShaderResourceView*>(ppResources[i]);\n      \n"
+        "      if (ShaderStage == DxbcProgramType::PixelShader && unlikely(film_w) && resView) {\n"
+        "        auto hpView = resView->GetImageView();\n"
+        "        if (hpView != nullptr && int(hpView->imageInfo().extent.width) == film_w && int(hpView->imageInfo().extent.height) == film_h) film_seen();\n"
+        "      }\n"
+        "      if (Bindings.views[StartSlot + i] != resView) {\n")
+
 # ---- Where the chip was when the driver stopped (hp_trace.cpp) ---
 shutil.copy2(here / "hp_trace.h", args.output / "src/dxvk/hp_trace.h")
 CX = "src/dxvk/dxvk_context.cpp"

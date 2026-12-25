@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.6
+- Films (the transformation) without stutter: while one is on the screen the game runs at the film's own rate, one picture of the game for each of the film, and frame generation makes no pictures in between.
+- Films are handed to the game at the size that can be seen: a quarter of the bytes for the transformation at 720.
+- Each film's description is read once, not each time it is opened.
+
 ## v0.2.5
 - A small keyboard button at the top opens a bar for typing into the game's own text boxes: Z (the game's console), type the text, Enter, delete.
 

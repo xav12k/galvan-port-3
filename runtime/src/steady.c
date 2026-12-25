@@ -11,6 +11,7 @@
  * Up: the main thread's and the graphics chip's work would fit into the shorter time with some room, for 12 s; when a step up
  * turns out wrong, the next try waits twice as long. */
 #include "w64.h"
+#include "film.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,8 @@ int usf_rate(uint64_t now, int cap, int steady) {
         s.start = now; s.cpu = main_cpu_ns();
     }
     int target = steady ? rates[s.lv] : cap;
+    int film = film_present(now, target);                /* a film is on the screen: its rate, and nothing is judged by it */
+    if (film) { s.start = now; s.cpu = main_cpu_ns(); s.frames = 0; return film; }
     s.frames++;
     if (now - s.start >= 4000000000ull) {
         uint64_t c = main_cpu_ns();
