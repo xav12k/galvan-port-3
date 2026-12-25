@@ -152,23 +152,34 @@ static int hooked_ctx;
  * busy at the highest clock, while the heat took the processor's from 2.9 to 1.5 GHz, and with it the frame rate). So the flag is
  * only set while the graphics chip is the limit; without it the phone chooses the clock. */
 static volatile int want_max = 1;
+static volatile int easy, hold, wait = 6, since;           /* in steps of 10 s */
 void gpu_kgsl_busy(int busy);
+void gpu_kgsl_faster(void);
 extern volatile int usf_gpu_busy;                        /* steady.c */
 void gpu_kgsl_busy(int busy) {                          /* every 10 s, from DXVK: percent of the time with work */
-    static int easy, hold, wait = 6;
     static int fixed = -1;
     usf_gpu_busy = busy;
     if (fixed < 0) { const char *e = getenv("USF_GPU_MAX"); fixed = e && *e == '1'; }
     if (!hooked_ctx || fixed) return;
+    since++;
     if (want_max) {
         easy = busy < 65 ? easy + 1 : 0;
         if (hold > 0) { hold--; return; }
-        if (easy >= 2) { want_max = 0; easy = 0; w64_log("[perf] GPU busy %d%% at its highest clock: the phone chooses the clock", busy); }
+        if (easy >= 2) { want_max = 0; easy = since = 0; w64_log("[perf] GPU busy %d%% at its highest clock: the phone chooses the clock", busy); }
     } else if (busy >= 92) {
         want_max = 1; hold = wait;                      /* a minute at least, twice as long each time */
         if (wait < 48) wait *= 2;
         w64_log("[perf] GPU busy %d%%: highest clock again", busy);
     }
+}
+/* The pictures come too late (steady.c): the phone took the clock too far down. */
+void gpu_kgsl_faster(void) {
+    if (!hooked_ctx) return;
+    if (!want_max) {
+        if (since < 12 && wait < 48) wait *= 2;         /* given back too early the last time */
+        w64_log("[perf] pictures too late, GPU busy %d%%: highest clock for %d s", usf_gpu_busy, wait * 10);
+        want_max = 1; hold = wait; easy = 0;
+    } else if (hold < 2) hold = 2;
 }
 /* The kernel keeps a context's constraint until it is taken back (0.1.3 only left out the flag: the clock stayed). */
 static struct { unsigned id; int max; } ctxs[8];
@@ -274,4 +285,6 @@ void gpu_boost_start(void) {
 void gpu_kgsl_busy(int busy);
 extern volatile int usf_gpu_busy;
 void gpu_kgsl_busy(int busy) { usf_gpu_busy = busy; }
+void gpu_kgsl_faster(void);
+void gpu_kgsl_faster(void) {}
 #endif

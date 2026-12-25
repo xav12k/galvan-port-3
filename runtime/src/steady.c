@@ -1,22 +1,28 @@
-/* steady.c - "STEADY" frame rate: 60, 48, 40 or 30 pictures a second, whichever the phone can keep up (W64_FPS_STEADY=1).
+/* steady.c - "STEADY" frame rate: 60, 48 or 40 pictures a second, whichever the phone can keep up (W64_FPS_STEADY=1), and the
+ * graphics chip's clock for every setting.
  *
  * Without a limit the game takes everything the phone has, is at 50 for two minutes, then the phone is hot, halves its
  * clocks, and it is at 20 (GALVAN on a Snapdragon 7+ Gen 2). An even 40 leaves pauses in which the chip cools down. The
- * rates fit a 120 Hz display (2, 2 and 3 in turn, 3, 4 of its pictures); on a slower one there is no 48.
- * Down: a sixth of the pictures late, for 8 s (0.1.8 waited for a third: 50 to 58 with a jerk every few pictures passed). Up: the main thread's and the graphics chip's work would fit into the shorter
- * time with some room, for 12 s; when a step up turns out wrong, the next try waits twice as long. */
+ * rates fit a 120 Hz display (2, 2 and 3 in turn, 3 of its pictures); on a slower one there is no 48.
+ * Too slow is a rate more than 4.5 % under the wanted one while the main thread or the graphics chip has much to do. (0.1.9 and 0.2.0
+ * counted single late pictures: 60.0 fps in a menu with 5 ms of work went down to 48, 40, 30. And with every step down the
+ * phone took the graphics chip's clock down as well, so that 30 did not hold either: 22 to 29.) So the first answer to "too slow"
+ * is the chip's highest clock (gpu_boost.c), a lower rate only the second.
+ * Up: the main thread's and the graphics chip's work would fit into the shorter time with some room, for 12 s; when a step up
+ * turns out wrong, the next try waits twice as long. */
 #include "w64.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 int32_t usf_main_tid(void);
+void gpu_kgsl_faster(void);
 volatile int usf_gpu_busy = -1;                           /* percent, from DXVK every 10 s (gpu_boost.c) */
 
-static int rates[4] = { 60, 48, 40, 30 }, lowest = 3;
+static int rates[3] = { 60, 48, 40 }, lowest = 2;
 static struct {
-    int lv, frames, late, bad, good, tried;
-    uint64_t start, last, hold_until, hold, up_at, cpu;
+    int lv, frames, bad, good, tried;
+    uint64_t start, hold_until, hold, up_at, cpu;
 } s;
 
 static uint64_t main_cpu_ns(void) {
@@ -29,12 +35,15 @@ static uint64_t main_cpu_ns(void) {
 }
 
 /* One window of about 4 s is over. work: ms of the main thread for a picture (0: unknown); gpu: percent (-1: unknown). */
-static void judge(uint64_t now, double fps, double work, int gpu) {
-    double have = 1000.0 / rates[s.lv];
+static void judge(uint64_t now, int target, int steady, double fps, double work, int gpu) {
+    double have = 1000.0 / target;
     if (fps < 10) { s.bad = s.good = 0; return; }        /* loading */
-    if (s.late * 6 > s.frames) {
+    if (fps < target * 0.955) {
         s.good = 0;
-        if (++s.bad < 2 || s.lv == lowest) return;
+        if (work < have * 0.6 && gpu < 45) { s.bad = 0; return; }     /* it waits for something else: no rate would help */
+        s.bad++;
+        if (gpu >= 45) gpu_kgsl_faster();
+        if (!steady || s.bad < 3 || s.lv == lowest) return;
         if (s.tried && now - s.up_at < 40000000000ull) { s.hold = s.hold ? s.hold * 2 : 24000000000ull; if (s.hold > 200000000000ull) s.hold = 200000000000ull; }
         s.hold_until = now + (s.hold ? s.hold : 12000000000ull);
         s.lv++; s.bad = 0; s.tried = 0;
@@ -42,6 +51,7 @@ static void judge(uint64_t now, double fps, double work, int gpu) {
         return;
     }
     s.bad = 0;
+    if (!steady) return;
     if (s.tried && now - s.up_at > 60000000000ull) { s.tried = 0; s.hold = 0; }
     if (!s.lv || now < s.hold_until || work <= 0) { s.good = 0; return; }
     double want = 1000.0 / rates[s.lv - 1];
@@ -53,22 +63,20 @@ static void judge(uint64_t now, double fps, double work, int gpu) {
 }
 
 /* At each Present, before the wait: the rate to hold. */
-int usf_steady_rate(uint64_t now) {
+int usf_rate(uint64_t now, int cap, int steady) {
     if (!s.start) {
         const char *hz = getenv("W64_DISPLAY_HZ");
-        if (hz && *hz && atoi(hz) < 110) { rates[1] = 40; rates[2] = 30; lowest = 2; }
-        s.start = s.last = now; s.cpu = main_cpu_ns();
-        return rates[s.lv];
+        if (hz && *hz && atoi(hz) < 110) { rates[1] = 40; lowest = 1; }
+        s.start = now; s.cpu = main_cpu_ns();
     }
-    uint64_t dt = now - s.last;
-    s.last = now;
+    int target = steady ? rates[s.lv] : cap;
     s.frames++;
-    if (dt * (uint64_t)rates[s.lv] > 1150000000ull) s.late++;
     if (now - s.start >= 4000000000ull) {
         uint64_t c = main_cpu_ns();
         double t = (double)(now - s.start) / 1e9;
-        judge(now, s.frames / t, c > s.cpu ? (double)(c - s.cpu) / 1e6 / s.frames : 0, usf_gpu_busy);
-        s.start = now; s.cpu = c; s.frames = s.late = 0;
+        judge(now, target, steady, s.frames / t, c > s.cpu ? (double)(c - s.cpu) / 1e6 / s.frames : 0, usf_gpu_busy);
+        s.start = now; s.cpu = c; s.frames = 0;
+        if (steady) target = rates[s.lv];
     }
-    return rates[s.lv];
+    return target;
 }

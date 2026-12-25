@@ -672,7 +672,7 @@ static uint64_t mono_us() { return mono_ns() / 1000ull; }
 /* Precision monotonic frame pacer driven by W64_FPS_CAP (or HP_FPS_LIMIT override; 0 = uncapped).
  * Prevents 120 Hz MAILBOX displays from spinning menus/loading at 150-300 fps and heating the SoC,
  * and locks 30 FPS mode to exact 33.33 ms intervals (4x divider on 120 Hz, 2x on 60 Hz). */
-extern "C" int usf_steady_rate(uint64_t now);   // runtime/src/steady.c
+extern "C" int usf_rate(uint64_t now, int cap, int steady);   // runtime/src/steady.c
 static void pace_frame_if_capped() {
     static int cap = -2, steady = 0;
     if (cap == -2) {
@@ -685,12 +685,12 @@ static void pace_frame_if_capped() {
         }
         const char* st = getenv("W64_FPS_STEADY");
         steady = st && *st == '1' && cap == 60;
-        if (steady) w64_log("[steady] 60, 48, 40 or 30 fps, as the phone can keep it up (display: %s Hz)", getenv("W64_DISPLAY_HZ") ? getenv("W64_DISPLAY_HZ") : "?");
+        if (steady) w64_log("[steady] 60, 48 or 40 fps, as the phone can keep it up (display: %s Hz)", getenv("W64_DISPLAY_HZ") ? getenv("W64_DISPLAY_HZ") : "?");
         if (cap > 0) w64_log("[dxgi] frame pacer active: %d fps (%.2f ms)", cap, 1000.0 / cap);
     }
     if (cap <= 0) return;
     static uint64_t next_ns = 0;
-    if (steady) cap = usf_steady_rate(mono_ns());
+    cap = usf_rate(mono_ns(), cap, steady);
     const uint64_t period_ns = 1000000000ull / (uint64_t)cap;
     uint64_t now = mono_ns();
     if (next_ns == 0 || now > next_ns + period_ns) {

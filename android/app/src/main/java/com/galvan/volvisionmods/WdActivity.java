@@ -46,7 +46,7 @@ public class WdActivity extends SDLActivity {
                 if (st != null && st.length >= 3 && st[2] > 0 && fpsLastT > 0 && now > fpsLastT) {
                     long fps = Math.round((st[2] - fpsLastPresents) * 1000.0 / (now - fpsLastT));
                     long made = st.length >= 5 ? Math.round((st[4] - fpsLastMade) * 1000.0 / (now - fpsLastT)) : 0;
-                    fpsView.setText(made > 0 ? (fps + made) + " FPS (" + fps + " + " + made + ")" : fps + " FPS");
+                    fpsView.setText(made > 0 ? (fps + made) + " (" + fps + "+" + made + ")" : fps + " FPS");
                 }
                 if (st != null && st.length >= 5) fpsLastMade = st[4];
                 if (st != null && st.length >= 3) fpsLastPresents = st[2];
@@ -153,6 +153,9 @@ public class WdActivity extends SDLActivity {
         String[] all = {
             "r.DynamicGlobalIlluminationMethod=0", "r.ReflectionMethod=0", "r.Lumen.DiffuseIndirect.Allow=0", "r.Lumen.Reflections.Allow=0",
             "r.Shadow.Virtual.Enable=0", "r.Nanite=0", "r.MegaLights.Allow=0", "r.HairStrands.Enable=0", "r.RayTracing=0",
+            /* NVIDIA's sharpening upscaler, a plugin that the game turns on: 2 to 4 ms of every picture, a fifth of all the graphics
+             * work (0.2.0's log: the compute work that reads two 2x64 tables). The engine's own way costs a tenth of it. */
+            "r.NIS.Enable=" + (high ? 1 : 0), "r.NIS.Upscaling=" + (high ? 1 : 0), "r.Upscale.Quality=3",
             "r.VSync=0", "r.FinishCurrentFrame=0", "r.MotionBlurQuality=0", "r.DepthOfFieldQuality=0", "r.LightShaftQuality=0",
             "r.AntiAliasingMethod=" + (low ? 1 : 2), "r.ScreenPercentage=" + scale, "t.MaxFPS=" + fps,
             "r.VolumetricFog=" + (high ? 1 : 0), "r.VolumetricCloud=" + (low ? 0 : 1),
@@ -171,7 +174,7 @@ public class WdActivity extends SDLActivity {
         /* Low: what the graphics chip does without being missed at this resolution (all of them exist in this game's engine) */
         String[] lighter = {
             "r.SkyAtmosphere.SampleCountMax=16", "r.SkyAtmosphere.FastSkyLUT.SampleCountMax=16", "r.SkyAtmosphere.AerialPerspectiveLUT.SampleCountMaxPerSlice=1",
-            "r.Tonemapper.Quality=1", "r.Upscale.Quality=1", "r.LensFlareQuality=0", "r.RefractionQuality=0", "r.FastBlurThreshold=0", "r.Filter.SizeScale=0.7",
+            "r.Tonemapper.Quality=1", "r.LensFlareQuality=0", "r.RefractionQuality=0", "r.FastBlurThreshold=0", "r.Filter.SizeScale=0.7",
             "r.SSS.Quality=0", "r.SSS.Scale=0", "r.SubsurfaceScattering=0", "r.TranslucencyLightingVolumeDim=24", "r.TranslucencyVolumeBlur=0",
             "r.Forward.LightGridSizeZ=16", "r.HeterogeneousVolumes=0", "r.Water.SingleLayer.Reflection=0", "r.ParticleLightQuality=0",
             "r.MinScreenRadiusForLights=0.06", "r.LightMaxDrawDistanceScale=0.5", "r.Streaming.MipBias=1",

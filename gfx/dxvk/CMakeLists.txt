@@ -29,7 +29,7 @@ add_library(hp_etc STATIC "${ETCPAK}/ProcessRGB.cpp" "${ETCPAK}/Tables.cpp" "${E
 target_compile_features(hp_etc PRIVATE cxx_std_20)
 target_compile_options(hp_etc PRIVATE -O3 -w -fvisibility=hidden)
 set_property(TARGET hp_etc PROPERTY POSITION_INDEPENDENT_CODE ON)
-add_library(hp_dxvk STATIC ${UTIL} ${CORE} ${D3D11} hp_wsi.cpp hp_bcemu.cpp hp_fg.cpp)
+add_library(hp_dxvk STATIC ${UTIL} ${CORE} ${D3D11} hp_wsi.cpp hp_bcemu.cpp hp_fg.cpp hp_trace.cpp)
 target_include_directories(hp_dxvk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${ETCPAK}")
 target_link_libraries(hp_dxvk PUBLIC hp_etc)
 target_compile_features(hp_dxvk PUBLIC cxx_std_17)

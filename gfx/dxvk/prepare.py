@@ -1001,7 +1001,9 @@ replace("src/dxvk/dxvk_adapter.cpp",
         "    if (const char* fg = getenv(\"W64_FG\"); fg && *fg == '1')\n"
         "      for (const char* e : { \"VK_ANDROID_external_memory_android_hardware_buffer\", \"VK_KHR_external_semaphore_fd\", \"VK_EXT_queue_family_foreign\" })\n"
         "        if (m_deviceExtensions.supports(e)) extensionsEnabled.add(e);\n"
+        "    if (m_deviceExtensions.supports(\"VK_AMD_buffer_marker\")) extensionsEnabled.add(\"VK_AMD_buffer_marker\");\n"
         "#endif\n")
+
 
 # ---- Adreno TBDR & GPU optimization A/B switches + HP_GPU_PROF hardware timestamp profiler ----
 # 1) Full implicit-flush control for ExecuteCommandList / UpdateSubresource* (HP_DXVK_FULL_NO_IFLUSH=1)
@@ -1762,7 +1764,7 @@ replace("src/dxvk/dxvk_context.cpp",
         "    m_profNextQ = 0;\n"
         "    m_profNextS = 0;\n"
         "    m_profOpenRp = -1;\n"
-        "    if (m_profPool && (m_profFrame % 300 == 250)) {\n"
+        "    if (m_profPool && (m_profFrame == 850 || m_profFrame % 1800 == 1750)) {\n"
         "      m_profSnap = true;\n"
         "      m_profResetDone = false;\n"
         "    }\n"
@@ -2017,6 +2019,30 @@ replace("src/d3d11/d3d11_swapchain.cpp",
         "    old = now; t0 = t; frames = 0;\n"
         "  }\n\n\n"
         "  HRESULT D3D11SwapChain::PresentImage(UINT SyncInterval) {\n")
+
+# ---- Where the chip was when the driver stopped (hp_trace.cpp) ---
+shutil.copy2(here / "hp_trace.h", args.output / "src/dxvk/hp_trace.h")
+CX = "src/dxvk/dxvk_context.cpp"
+replace("src/dxvk/dxvk_cmdlist.h", "    void cmdWriteTimestamp(\n", "    VkCommandBuffer hpExec() const { return m_execBuffer; }\n\n    void cmdWriteTimestamp(\n")
+replace("src/dxvk/dxvk_context.h", "    int32_t m_profOpenRp = -1;\n", "    int32_t m_profOpenRp = -1;\n    uint32_t m_hpTraceRp = 0;\n    uint64_t m_hpTraceDraws = 0;\n")
+replace(CX, '#include "dxvk_context.h"\n', '#include "dxvk_context.h"\n#include "hp_trace.h"\n')
+replace(CX, "    m_cmd->cmdBeginRenderPass(&info,\n      VK_SUBPASS_CONTENTS_INLINE);\n",
+        "    m_hpTraceRp = hpTraceBegin(m_device.ptr(), m_cmd->hpExec(), 'G', fbSize.width, fbSize.height, framebuffer->numAttachments());\n"
+        "    m_hpTraceDraws = m_cmd->statCounters().getCtr(DxvkStatCounter::CmdDrawCalls);\n"
+        "    m_cmd->cmdBeginRenderPass(&info,\n      VK_SUBPASS_CONTENTS_INLINE);\n")
+replace(CX, "  void DxvkContext::renderPassUnbindFramebuffer() {\n    m_cmd->cmdEndRenderPass();\n",
+        "  void DxvkContext::renderPassUnbindFramebuffer() {\n    m_cmd->cmdEndRenderPass();\n"
+        "    if (m_hpTraceRp) {\n"
+        "      const auto& vs = m_state.gp.shaders.vs; const auto& fs = m_state.gp.shaders.fs;\n"
+        "      hpTraceEnd(m_device.ptr(), m_cmd->hpExec(), m_hpTraceRp, vs != nullptr ? vs->debugName() : std::string(), fs != nullptr ? fs->debugName() : std::string(),\n"
+        "        uint32_t(m_cmd->statCounters().getCtr(DxvkStatCounter::CmdDrawCalls) - m_hpTraceDraws));\n"
+        "      m_hpTraceRp = 0;\n"
+        "    }\n")
+for call, kind, size in (("      m_cmd->cmdDispatch(x, y, z);\n", "C", "x, y, z"),
+                         ("      m_cmd->cmdDispatchIndirect(\n        bufferSlice.handle,\n        bufferSlice.offset);\n", "I", "0, 0, 0")):
+    replace(CX, call,
+        "      const uint32_t hpT = hpTraceBegin(m_device.ptr(), m_cmd->hpExec(), '" + kind + "', " + size + ");\n" + call +
+        "      hpTraceEnd(m_device.ptr(), m_cmd->hpExec(), hpT, m_state.cp.shaders.cs != nullptr ? m_state.cp.shaders.cs->debugName() : std::string(), std::string(), 0);\n")
 
 (args.output / "version.h").write_text('#define DXVK_VERSION "native-1.9.2b-re2-android"\n')
 (args.output / "PINNED_REVISION").write_text(PIN + "\n")

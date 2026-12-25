@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.1
+- Fixed: with frame generation the picture was stretched twice (Android 12 and newer).
+- Fixed: "Steady" went down to 30 although the phone had time to spare. It looks at the real frame rate now, asks for the graphics chip's highest clock before it lowers the rate, and does not go below 40.
+- Every setting (also frame generation): when the pictures come too late, the graphics chip gets its highest clock.
+- Less work for the graphics chip: NVIDIA's sharpening upscaler, which the game turns on, is off except on High (2 to 4 ms of every picture).
+- When the graphics driver stops, the log says in which pass (if the driver has VK_AMD_buffer_marker).
+- The measuring pause of the log comes every 1800 pictures instead of every 300.
+
 ## v0.2.0
 - New, as a test: frame generation (GRAPHICS, "Frame generation"). The game runs at an even 30 and one made picture is shown between each two. It uses Bloodframe by ducvd89 (MIT), the engine of his Bloodborne port. The model, MAKO FG by Eugenio Segala (CC BY-NC 4.0, non-commercial use only), is not in the app: it is downloaded from its author's page when this is turned on. With an own `Lossless.dll` in `Android/media/com.galvan.volvisionmods/`, Lossless Scaling's model is used instead.
 - The FPS meter shows the game's own and the made pictures.

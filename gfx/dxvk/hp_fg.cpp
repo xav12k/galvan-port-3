@@ -18,6 +18,7 @@
 #ifndef __ANDROID__
 namespace dxvk { HpFrameGen* hpFrameGen(const Rc<DxvkDevice>&, VkExtent2D) { return nullptr; } }
 #else
+#include <android/api-level.h>
 #include <android/hardware_buffer.h>
 #include <android/native_window.h>
 #include <android/surface_control.h>
@@ -296,6 +297,7 @@ private:
     ASurfaceControl* m_layer = nullptr;
     uint64_t m_layerGen = 0;
     int32_t m_vw = 0, m_vh = 0;
+    ARect m_onScreen{ };
 
     bool layer() {
         const uint64_t gen = hp_wsi_surface_gen();
@@ -306,7 +308,11 @@ private:
         m_layer = ASurfaceControl_createFromWindow(w, "galvan-frames");
         ANativeWindow_release(w);
         m_layerGen = gen;
-        w64_log("[fg] layer %s, %dx%d on the screen", m_layer ? "made" : "refused", m_vw, m_vh);
+        // Since Android 12 what stretches the small buffers of the game's surface to the screen stretches the layers above it as
+        // well (0.2.0 was stretched twice): there the layer has the size of the buffers, before it had that of the screen.
+        const bool inBuffers = android_get_device_api_level() >= 31;
+        m_onScreen = inBuffers ? ARect{ 0, 0, int32_t(m_size.width), int32_t(m_size.height) } : ARect{ 0, 0, m_vw, m_vh };
+        w64_log("[fg] layer %s, %dx%d on a screen of %dx%d", m_layer ? "made" : "refused", m_onScreen.right, m_onScreen.bottom, m_vw, m_vh);
         if (!m_layer) fail("layer", 0);
         return m_layer != nullptr;
     }
@@ -318,7 +324,7 @@ private:
         ASurfaceTransaction_setVisibility(t, m_layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
         ASurfaceTransaction_setZOrder(t, m_layer, 1);
         ASurfaceTransaction_setBufferTransparency(t, m_layer, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
-        ASurfaceTransaction_setGeometry(t, m_layer, ARect{ 0, 0, int32_t(m_size.width), int32_t(m_size.height) }, ARect{ 0, 0, m_vw, m_vh }, 0);
+        ASurfaceTransaction_setGeometry(t, m_layer, ARect{ 0, 0, int32_t(m_size.width), int32_t(m_size.height) }, m_onScreen, 0);
         ASurfaceTransaction_apply(t);
         ASurfaceTransaction_delete(t);
     }
@@ -397,6 +403,11 @@ HpFrameGen* hpFrameGen(const Rc<DxvkDevice>& device, VkExtent2D size) {
         }).detach();
         return nullptr;
     }
+    // A new surface gets a few pictures the usual way first: they give it the size that the layer above goes by.
+    static uint64_t gen = ~0ull;
+    static int usual = 0;
+    if (gen != hp_wsi_surface_gen()) { gen = hp_wsi_surface_gen(); usual = 3; }
+    if (usual > 0) { usual--; return nullptr; }
     if (fg->dead() || fg->size().width != size.width || fg->size().height != size.height) return nullptr;
     return fg;
 }
