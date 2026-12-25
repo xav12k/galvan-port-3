@@ -95,34 +95,6 @@ pub fn write_aot_bundle(
     Ok(bytes)
 }
 
-/// Code from before `se_jit_tsc`: RDTSC as a counter in the CPU struct (ldr xA, [xB, #424]; add xC, xA, #1;
-/// str xC, [xB, #424]). Such a function is left out of the load and compiled again when it is called.
-fn has_old_rdtsc(code: &[u8]) -> bool {
-    if !cfg!(target_arch = "aarch64") {
-        return false;
-    }
-    let w = |i: usize| u32::from_le_bytes(code[i * 4..i * 4 + 4].try_into().unwrap());
-    let n = code.len() / 4;
-    for i in 0..n {
-        let a = w(i);
-        if a & 0xFFFF_FC00 != 0xF940_D400 {
-            continue;
-        }
-        let (ra, rb) = (a & 31, (a >> 5) & 31);
-        for j in i + 1..(i + 9).min(n) {
-            let d = w(j);
-            if d & 0xFFFF_FFE0 != 0x9100_0400 | (ra << 5) {
-                continue;
-            }
-            let rc = d & 31;
-            if (j + 1..(j + 9).min(n)).any(|m| w(m) == 0xF900_D400 | (rb << 5) | rc) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 /// The functions in a cache file of any version, in the order in which the program first called them.
 fn functions_in(path: &Path, pe_size: u64) -> Vec<u64> {
     let mut out = Vec::new();
@@ -151,12 +123,10 @@ fn load_cache_file(
     pe_size: u64,
     arena: &WxArena,
     nt_table: &CodeTable,
-    reads_tsc: &dyn Fn(u64) -> bool,
 ) -> (bool, usize, u64) {
     let mut loaded = 0usize;
     let mut valid_len = 0u64;
     let mut header_ok = false;
-    let mut old_rdtsc = 0usize;
 
     if let Ok(mut f) = File::open(path) {
         let mut hdr = [0u8; 24];
@@ -224,12 +194,6 @@ fn load_cache_file(
                     break;
                 }
                 valid_len += 24 + (reloc_count as u64) * 8 + (code_len as u64);
-                if !relocs.iter().any(|r| r.1 == crate::memory::HelperId::Tsc as u16)
-                    && (reads_tsc(va) || has_old_rdtsc(&code_buf))
-                {
-                    old_rdtsc += 1;
-                    continue;
-                }
                 pending_bytes += code_buf.len();
                 pending_meta.push((va, flags));
                 pending_code.push(code_buf);
@@ -243,9 +207,6 @@ fn load_cache_file(
                 return (false, loaded, 0);
             }
         }
-    }
-    if old_rdtsc > 0 {
-        eprintln!("[jit] {old_rdtsc} functions with the old RDTSC left out");
     }
     (header_ok, loaded, valid_len)
 }
@@ -298,7 +259,6 @@ impl DiskCache {
         pe_size: u64,
         arena: &WxArena,
         nt_table: &CodeTable,
-        reads_tsc: &dyn Fn(u64) -> bool,
     ) -> (Option<Self>, usize) {
         if cache_dir.is_empty() {
             return (None, 0);
@@ -336,7 +296,7 @@ impl DiskCache {
 
         // 1. Load optional read-only Self-Build AOT bundle first (if seeded from APK assets/aot/).
         let aot_loaded = if let Some(aot_path) = find_compatible_aot_bundle(&dir, arch, caps, tso, pe_sha16) {
-            let (_, n, bytes) = load_cache_file(&aot_path, pe_size, arena, nt_table, reads_tsc);
+            let (_, n, bytes) = load_cache_file(&aot_path, pe_size, arena, nt_table);
             if n > 0 {
                 eprintln!(
                     "[jit] aot bundle path={} loaded={} bytes={}",
@@ -352,7 +312,7 @@ impl DiskCache {
 
         // 2. Load mutable Lazy-JIT cache on top (any unharvested functions append here).
         let path = dir.join(cur_name);
-        let (header_ok, jit_loaded, valid_len) = load_cache_file(&path, pe_size, arena, nt_table, reads_tsc);
+        let (header_ok, jit_loaded, valid_len) = load_cache_file(&path, pe_size, arena, nt_table);
         let loaded = aot_loaded + jit_loaded;
 
         let writer = if header_ok {
@@ -488,7 +448,7 @@ mod tests {
 
         let arena = WxArena::new();
         let table = CodeTable::new();
-        let (dc, loaded) = DiskCache::open_and_load(dir.to_str().unwrap(), sha16, pe_size, &arena, &table, &|_| false);
+        let (dc, loaded) = DiskCache::open_and_load(dir.to_str().unwrap(), sha16, pe_size, &arena, &table);
         assert!(dc.is_some());
         assert_eq!(loaded, 2);
         assert_eq!(table.get_tagged(0x14000_1000).map(|(_, eh)| eh), Some(false));

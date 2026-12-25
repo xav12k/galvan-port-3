@@ -307,25 +307,12 @@ pub unsafe extern "C" fn w64_jit_init(
     } else {
         ""
     };
-    // Where the program reads the time stamp counter (0F 31): functions there must come from this version's translator.
-    let sites: Vec<u64> = (0..pe_slice.len().saturating_sub(1))
-        .filter(|&i| pe_slice[i] == 0x0F && pe_slice[i + 1] == 0x31)
-        .map(|i| pe.base + i as u64)
-        .filter(|&va| va >= pe.code_lo && va < pe.code_hi)
-        .collect();
-    let reads_tsc = |va: u64| {
-        let k = pe.pdata.partition_point(|r| r.0 <= va);
-        let end = if k > 0 && pe.pdata[k - 1].1 > va { pe.pdata[k - 1].1 } else { va + 0x200 };
-        let s = sites.partition_point(|&p| p < va);
-        s < sites.len() && sites[s] < end
-    };
     let (dc, loaded) = DiskCache::open_and_load(
         cache_dir_str,
         &pe_sha16,
         image_size as u64,
         &eng.arena,
         &eng.nt_table,
-        &reads_tsc,
     );
     eng.cache_loaded_count.store(loaded as u64, Ordering::Relaxed);
     *eng.cache.write().unwrap() = dc;
