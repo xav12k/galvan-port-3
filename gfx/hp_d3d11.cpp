@@ -729,12 +729,66 @@ static void pace_frame_if_capped() {
 extern "C" uint64_t hp_native_present_count(void) {
     return (uint64_t)__atomic_load_n(&g_frame, __ATOMIC_RELAXED);
 }
+/* Is there a picture at all? Every 300th one is looked at in 32 places before it is shown. With a black screen the log then says
+ * whether the game drew black or the picture got lost behind it (Mali-G720, 0.2.8). */
+static void look_at_picture(void* self, unsigned long n) {
+    static ID3D11Texture2D* seen = nullptr;
+    static bool asked = false, off = false;
+    static int told = 0;
+    enum { W = 8, H = 4 };
+    const unsigned at = n % 300;
+    if (off || told >= 40 || (at != 150 && at != 155)) return;
+    auto* sc = static_cast<IDXGISwapChain*>(self);
+    ID3D11Texture2D* back = nullptr;
+    ID3D11Device* dev = nullptr;
+    ID3D11DeviceContext* ctx = nullptr;
+    if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back))) || !back) { off = true; return; }
+    back->GetDevice(&dev);
+    dev->GetImmediateContext(&ctx);
+    D3D11_TEXTURE2D_DESC d;
+    back->GetDesc(&d);
+    if (d.SampleDesc.Count != 1 || (d.Format != DXGI_FORMAT_R10G10B10A2_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM && d.Format != DXGI_FORMAT_B8G8R8A8_UNORM)) off = true;
+    if (!off && at == 150) {
+        if (!seen) {
+            D3D11_TEXTURE2D_DESC s = d;
+            s.Width = W; s.Height = H; s.MipLevels = s.ArraySize = 1;
+            s.Usage = D3D11_USAGE_STAGING; s.BindFlags = 0; s.MiscFlags = 0; s.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            if (FAILED(dev->CreateTexture2D(&s, nullptr, &seen))) { seen = nullptr; off = true; }
+        }
+        if (seen) for (unsigned i = 0; i < W * H; i++) {
+            const unsigned x = d.Width * (2 * (i % W) + 1) / (2 * W), y = d.Height * (2 * (i / W) + 1) / (2 * H);
+            const D3D11_BOX one = { x, y, 0, x + 1, y + 1, 1 };
+            ctx->CopySubresourceRegion(seen, 0, i % W, i / W, 0, back, 0, &one);
+        }
+        asked = seen != nullptr;
+    } else if (!off && asked) {
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(ctx->Map(seen, 0, D3D11_MAP_READ, 0, &m))) {
+            unsigned black = 0, most = 0, sum = 0;
+            for (unsigned i = 0; i < W * H; i++) {
+                uint32_t v;
+                std::memcpy(&v, static_cast<uint8_t*>(m.pData) + (i / W) * m.RowPitch + 4 * (i % W), 4);
+                const bool ten = d.Format == DXGI_FORMAT_R10G10B10A2_UNORM;
+                const unsigned r = ten ? (v & 1023) >> 2 : v & 255, g = ten ? (v >> 10 & 1023) >> 2 : v >> 8 & 255, b = ten ? (v >> 20 & 1023) >> 2 : v >> 16 & 255;
+                const unsigned l = std::max(r, std::max(g, b));
+                black += l < 4; sum += l; most = std::max(most, l);
+            }
+            ctx->Unmap(seen, 0);
+            told++;
+            w64_log("[picture] %lu: %u of %u places black, brightest %u, middle %u of 255", n, black, unsigned(W * H), most, sum / (W * H));
+        }
+        asked = false;
+    }
+    ctx->Release(); dev->Release(); back->Release();
+}
+
 extern "C" int32_t hp_native_present(int kind, void* self, uint64_t fn, uint32_t sync, uint32_t flags, const void* params) {
     static int sync_ovr = -2;
     if (sync_ovr == -2) { const char* e = getenv("HP_SYNC_INTERVAL"); sync_ovr = e && *e ? atoi(e) : -1; }
     if (sync_ovr >= 0) sync = (uint32_t)sync_ovr;
     int st = stutter_on();
     uint64_t pt0 = st ? mono_us() : 0;
+    if (!(flags & DXGI_PRESENT_TEST)) look_at_picture(self, __atomic_load_n(&g_frame, __ATOMIC_RELAXED));
     hp_wsi_present_begin();
     HRESULT hr;
     if (kind == NK_PRESENT1)

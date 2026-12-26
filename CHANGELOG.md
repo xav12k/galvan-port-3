@@ -3,6 +3,8 @@
 ## v0.2.9
 - Less heat: the graphics chip is no longer held at its highest clock while it has little to do. That heat took the processor's clock down, and with it the frame rate in the city.
 - The log says how hot the phone is (`[heat]`).
+- A frame limit of the game's own under 30 is raised to 30 (a Dimensity 8400 stood at 15 with nothing to do).
+- The log says whether the game's pictures are black (`[picture]`), to find where a black screen comes from.
 
 ## v0.2.8
 - Ahead of time: the whole game code (about 369,000 functions) is translated once, before the game starts, with a percentage on the loading screen. Until now a function was translated when the game first called it, and the largest ones stopped the picture for up to 0.4 s.

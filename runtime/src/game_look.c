@@ -263,11 +263,45 @@ static void *look_main(void *u)
     look_once(f);
     return NULL;
 }
+/* The game's own frame limit (t.MaxFPS). On a Dimensity 8400 the main thread slept two thirds of the time and the game stood at 15
+ * pictures a second with everything idle (0.2.8's log): something had set it to 15. A limit under 30, and under the one chosen in
+ * the launcher, is put back to that; one of 30 or more is the player's own choice in the game's menu. */
+#define MAXFPS_READ 0x144446f76ull                        /* mov rbx, [the setting's values]; the values are two floats */
+#define MAXFPS_AT   0x149595818ull
+static void *limit_main(void *arg)
+{
+    (void)arg;
+    prctl(PR_SET_NAME, "IO-limit");
+    const char *e = getenv("W64_FPS_CAP");
+    const float cap = e && *e ? (float)atoi(e) : 0, least = cap > 0 && cap < 30 ? cap : 30;
+    float last = -1;
+    for (int told = 0;; sleep(3)) {
+        float v[2];
+        const uint64_t at = g64(MAXFPS_AT);
+        if (!at || !get(at, v, sizeof v)) continue;
+        if (v[0] != last && told < 30) { told++; w64_log("[limit] the game's own frame limit is %.0f", (double)v[0]); }
+        last = v[0];
+        if (v[0] <= 0 || v[0] >= least) continue;
+        float to[2] = { least, least };
+        struct iovec l = { to, sizeof to }, r = { (void *)(uintptr_t)at, sizeof to };
+        if (syscall(SYS_process_vm_writev, getpid(), &l, 1, &r, 1, 0) == (long)sizeof to && told < 30) w64_log("[limit] raised to %.0f", (double)least);
+    }
+    return NULL;
+}
+static void limit_start(void)
+{
+    static const uint8_t is[] = { 0x48, 0x8B, 0x1D, 0x9B, 0xE8, 0x14, 0x05 };
+    pthread_t t;
+    if (memcmp((void *)(uintptr_t)MAXFPS_READ, is, sizeof is)) return;
+    if (!pthread_create(&t, NULL, limit_main, NULL)) pthread_detach(t);
+}
+
 void look_start(void)
 {
     const char *e = getenv("W64_GAME_LOOK");
     static const uint8_t is[] = { 0xE8, 0x52, 0x1F, 0x00, 0x00 };
     if ((e && *e == '0') || g_nmods <= 0 || g_mods[0].base != 0x140000000ull || g_mods[0].size < 0x9f00000 || memcmp((void *)(uintptr_t)ASK_CALL, is, 5)) return;
+    limit_start();
     hook_save();
     pthread_t t;
     if (!pthread_create(&t, NULL, look_main, NULL)) pthread_detach(t);
