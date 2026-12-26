@@ -27,14 +27,7 @@ jobs:
   # A tool to try the translation ahead of time on a program at home (it holds no program itself).
   tool:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cd jit && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target x86_64-unknown-linux-gnu --bin ahead_check
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete tool-ahead-check --yes --cleanup-tag || true
-          gh release create tool-ahead-check --prerelease --title "Test tool (not the game)" --notes "Only for testing the translator." --target ${{ github.sha }} jit/target/x86_64-unknown-linux-gnu/release/ahead_check
