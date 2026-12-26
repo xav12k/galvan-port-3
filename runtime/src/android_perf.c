@@ -23,6 +23,7 @@ void usf_perf_frame(void);
 volatile int32_t usf_draw_tid;                            /* the thread making the draw calls (dxvk_bridge.c) */
 
 #ifndef __ANDROID__
+volatile int usf_hot;
 #include <unistd.h>
 #include <sys/syscall.h>
 int32_t usf_gettid(void) { return (int32_t)syscall(SYS_gettid); }
@@ -262,6 +263,15 @@ static int first_cpu(const cpu_set_t *c) {
 }
 /* How hot the phone is, in Android's own words, twice a minute (without it a slow city looks like a slow app). status: 0 none,
  * 1 light, 2 moderate, 3 severe (the clocks go down), 4 and more critical; the number behind it: 1.0 is where "severe" starts. */
+volatile int usf_hot;                                     /* the phone takes its clocks down, or is about to (gpu_boost.c, steady.c) */
+static long top_freq(int cpu, const char *which) {
+    char p[96];
+    snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/%s", cpu, which);
+    FILE *f = fopen(p, "r");
+    long v = 0;
+    if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
+    return v;
+}
 static void tell_heat(void) {
     static void *mgr;
     static int (*status)(void *);
@@ -278,9 +288,13 @@ static void tell_heat(void) {
     }
     if (!mgr || n % 3 != 1) return;                       /* (a question to another process: every 6 s) */
     int st = status(mgr);
+    const float used = room ? room(mgr, 0) : -1.0f;
+    const int mid = first_cpu(&rest);
+    const long may = top_freq(mid, "scaling_max_freq"), can = top_freq(mid, "cpuinfo_max_freq");
+    usf_hot = st >= 2 || used >= 0.85f || (may > 0 && can > 0 && may * 4 < can * 3);
     if (st == last && n % 15 != 1) return;
     last = st;
-    w64_log("[heat] status %d, %.2f of the limit | fast cores %ld and %ld MHz", st, room ? (double)room(mgr, 0) : -1.0,
+    w64_log("[heat] status %d, %.2f of the limit%s | fast cores %ld and %ld MHz", st, (double)used, usf_hot ? ", hot" : "",
             cur_freq(CPU_COUNT(&prime) ? first_cpu(&prime) : 0) / 1000, cur_freq(first_cpu(&rest)) / 1000);
 }
 static void sweep(void) {

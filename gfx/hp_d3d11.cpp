@@ -694,16 +694,17 @@ static void pace_frame_if_capped() {
     }
     if (cap <= 0) return;
     static uint64_t next_ns = 0;
-    cap = usf_rate(mono_ns(), cap, steady);
-    hitch_frame(mono_ns(), cap);
-    const uint64_t period_ns = 1000000000ull / (uint64_t)cap;
+    /* (Not into "cap": from 0.2.6 to 0.2.8 the 30 of the transformation film stayed there, and the game at 30 for good.) */
+    const int rate = usf_rate(mono_ns(), cap, steady);
+    hitch_frame(mono_ns(), rate);
+    const uint64_t period_ns = 1000000000ull / (uint64_t)rate;
     uint64_t now = mono_ns();
     if (next_ns == 0 || now > next_ns + period_ns) {
         next_ns = now + period_ns;
         return;
     }
     if (now < next_ns) {
-        if (cap <= 30) {
+        if (rate <= 30) {
             /* Zero-spin sleep at 30 FPS: avoids waking CPU cores into max-clock busy loops. */
             struct timespec ts;
             ts.tv_sec = (time_t)(next_ns / 1000000000ull);

@@ -1,7 +1,8 @@
 # Changelog
 
 ## v0.2.9
-- Less heat: the graphics chip is no longer held at its highest clock while it has little to do. That heat took the processor's clock down, and with it the frame rate in the city.
+- Fixed: with the limit at 60 and frame generation off, the game stayed at 30 after the transformation film (since 0.2.6).
+- Less heat: on a hot phone the graphics chip is no longer held at its highest clock while it has little to do. That heat took the processor's clock down, and with it the frame rate in the city.
 - The log says how hot the phone is (`[heat]`).
 - A frame limit of the game's own under 30 is raised to 30 (a Dimensity 8400 stood at 15 with nothing to do).
 - The log says whether the game's pictures are black (`[picture]`), to find where a black screen comes from.

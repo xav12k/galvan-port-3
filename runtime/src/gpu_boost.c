@@ -163,6 +163,7 @@ static volatile int want_max = 1;
 static volatile int easy, hold, wait = 6, since;           /* in steps of 10 s */
 void gpu_kgsl_busy(int busy);
 void gpu_kgsl_faster(void);
+extern volatile int usf_hot;                             /* android_perf.c */
 extern volatile int usf_gpu_busy;                        /* steady.c */
 void gpu_kgsl_busy(int busy) {                          /* every 10 s, from DXVK: percent of the time with work */
     static int fixed = -1;
@@ -172,10 +173,10 @@ void gpu_kgsl_busy(int busy) {                          /* every 10 s, from DXVK
     since++;
     if (want_max) {
         easy = busy < 65 ? easy + 1 : 0;
-        /* Hardly anything to do for 20 s: the processor is the limit, and it needs the heat for itself (0.2.8's log: the city with
+        /* A hot phone, and hardly anything to do for 20 s: the processor is the limit, and it needs the heat for itself (0.2.8's log: the city with
          * the chip 30 % busy at its highest clock and the processor down from 2.5 to 1.1 GHz: 20 pictures a second). */
         static int idle;
-        idle = busy < 45 ? idle + 1 : 0;
+        idle = usf_hot && busy < 45 ? idle + 1 : 0;
         if (hold > 0 && idle < 2) { hold--; return; }
         if (idle >= 2) hold = 0;
         if (easy >= 2) { want_max = 0; easy = since = 0; w64_log("[perf] GPU busy %d%% at its highest clock: the phone chooses the clock", busy); }
