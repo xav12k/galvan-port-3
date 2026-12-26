@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.8
+- Ahead of time: the whole game code (about 369,000 functions) is translated once, before the game starts, with a percentage on the loading screen. Until now a function was translated when the game first called it, and the largest ones stopped the picture for up to 0.4 s.
+- The translated code stays in a file and is read when it is needed, so the game uses no more memory. The file takes up to about 0.8 GB of storage; with less than 2 GB free it is left out and all goes on as before.
+- Closing the app during that is fine: it goes on where it stopped. A damaged file is noticed, function by function.
+- The log says how many functions were translated and how many were taken from the file.
+
 ## v0.2.7
 - The bundled Turnip driver is built from Mesa's own source now (25 December 2026) and has the corrections of the last months for the Adreno 725 and 730.
 - Frame generation takes a rest when a third of its pictures come too late: an even 30 instead of an uneven 30 to 60.
