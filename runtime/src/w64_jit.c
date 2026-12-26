@@ -84,6 +84,7 @@ extern int32_t w64_jit_call_raw(SeCpu *c, uint64_t target);
 extern void w64_jit_prepare(void);
 extern int32_t w64_jit_retranslate(uint64_t va);
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
+extern void w64_jit_ahead(uint64_t *total, uint64_t *done, uint64_t *used);
 
 extern void dispatch(CPU *c, uint64_t target);
 extern int w64_native_call_fast_r(uint64_t *r, uint64_t fn);
@@ -351,8 +352,10 @@ int w64_jit_setup(const char *userdir)
     w64_jit_prepare();
     boxes_in_groups();
     { void look_start(void); look_start(); }          /* game_look.c */
-    uint64_t comp = 0, cached = 0;
+    uint64_t comp = 0, cached = 0, ahead = 0;
     w64_jit_stats(&comp, &cached);
+    w64_jit_ahead(&ahead, NULL, NULL);
+    if (ahead) w64_log("[jit] %llu functions translated ahead of time", (unsigned long long)ahead);
     w64_log("[jit] Lazy JIT ready (%d PE images, %llu cached functions from %s)",
             g_nmods, (unsigned long long)cached, cdir);
     g_jit_ready = 1;

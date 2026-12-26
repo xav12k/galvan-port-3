@@ -488,11 +488,17 @@ impl WxArena {
     /// Concurrent-safe W^X emit for multi-threaded Unity runtime: always starts on an
     /// unused page so no live thread executing earlier code can ever hit an RW transition.
     pub fn emit_live(&self, code: &[u8]) -> Result<*const u8, String> {
-        if code.is_empty() {
+        Ok(self.emit_live_many(&[code])?[0])
+    }
+
+    /// The same for some functions together: one behind the other on pages that no code uses yet.
+    pub fn emit_live_many(&self, codes: &[&[u8]]) -> Result<Vec<*const u8>, String> {
+        let used: usize = codes.iter().map(|c| (c.len() + 15) & !15).sum();
+        if codes.iter().any(|c| c.is_empty()) || used == 0 {
             return Err("empty machine code".into());
         }
         let mut slabs = self.slabs.lock().unwrap();
-        let need = (code.len() + self.page_size - 1) & !(self.page_size - 1);
+        let need = (used + self.page_size - 1) & !(self.page_size - 1);
         let can_fit = slabs
             .last()
             .map(|s| {
@@ -510,18 +516,20 @@ impl WxArena {
         if unsafe { libc::mprotect(dst as *mut _, need, libc::PROT_READ | libc::PROT_WRITE) } != 0 {
             return Err("mprotect RW failed".into());
         }
-        unsafe {
-            install_code(code, dst);
-            if need > code.len() {
-                ptr::write_bytes(dst.add(code.len()), 0, need - code.len());
-            }
+        // (The pages are fresh from the kernel: what is between the functions is zero.)
+        let mut out = Vec::with_capacity(codes.len());
+        let mut off = 0;
+        for c in codes {
+            unsafe { install_code(c, dst.add(off)) };
+            out.push(unsafe { dst.add(off) } as *const u8);
+            off += (c.len() + 15) & !15;
         }
         if unsafe { libc::mprotect(dst as *mut _, need, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
             return Err("mprotect RX failed".into());
         }
-        clear_icache(dst, code.len());
+        clear_icache(dst, used);
         slab.used = start_off + need;
-        Ok(dst)
+        Ok(out)
     }
 }
 

@@ -127,6 +127,12 @@ impl MappedPe {
         }
     }
 
+    /// Where the program starts.
+    pub fn entry(&self) -> u64 {
+        let at = |o: usize| self.slice_from(self.base + o as u64, 4).filter(|b| b.len() == 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        self.base + at(at(0x3c) as usize + 24 + 16) as u64
+    }
+
     #[inline]
     pub fn contains_code(&self, va: u64) -> bool {
         va >= self.code_lo && va < self.code_hi

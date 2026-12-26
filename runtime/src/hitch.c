@@ -17,6 +17,7 @@
 void hitch_add(int kind, uint64_t t0);                    /* from t0 (w64_now_ns) until now */
 void hitch_frame(uint64_t now, int fps);
 extern void w64_jit_stats(uint64_t *compiled_out, uint64_t *cached_out);
+extern void w64_jit_ahead(uint64_t *total, uint64_t *done, uint64_t *used);
 
 enum { K_GP, K_CP, K_SHADER, K_FILE, K_FILM, K_MEMORY, K_DATA, K_CHIP, K_MEASURE, K_BACK, K_HIDDEN, K_N };
 static const char *const kind_name[K_N] = { "graphics programs", "compute programs", "shaders translated", "files read", "film opened",
@@ -129,9 +130,11 @@ void hitch_frame(uint64_t now, int fps)
         cpu0[i] = v;
     }
     seen = cur;
-    uint64_t jit = 0, cached = 0;
+    static uint64_t used_from;
+    uint64_t jit = 0, cached = 0, used = 0;
     w64_jit_stats(&jit, &cached);
-    if (!last) { last = from = now; jit0 = jit_from = jit; return; }
+    w64_jit_ahead(NULL, NULL, &used);
+    if (!last) { last = from = now; jit0 = jit_from = jit; used_from = used; return; }
     double ms = (now - last) / 1e6, want = 1000.0 / fps;
     last = now;
     n++;
@@ -164,8 +167,8 @@ void hitch_frame(uint64_t now, int fps)
     int half = 0, most = 0, s = 0;
     for (int i = 0; i < 402; i++) { s += hist[i]; if (!half && s * 2 >= n) half = i + 1; if (!most && s * 100 >= n * 95) most = i + 1; }
     put_causes(a, sizeof a, g_sum, 10.0);
-    w64_log("[late] 30 s: %d pictures, %.1f ms wanted, half in %.1f, 95 of 100 in %.1f, worst %.0f; %d late, %.0f ms lost | %s; %u functions translated",
-            n, want, half / 2.0, most / 2.0, worst, late, lost / 1e6, a[0] ? a : "no cause known", (unsigned)(jit - jit_from));
+    w64_log("[late] 30 s: %d pictures, %.1f ms wanted, half in %.1f, 95 of 100 in %.1f, worst %.0f; %d late, %.0f ms lost | %s; %u functions translated, %u taken from the file",
+            n, want, half / 2.0, most / 2.0, worst, late, lost / 1e6, a[0] ? a : "no cause known", (unsigned)(jit - jit_from), (unsigned)(used - used_from));
     memset(hist, 0, sizeof hist); memset(g_sum, 0, sizeof g_sum);
-    n = late = told = 0; worst = 0; lost = 0; from = now; jit_from = jit;
+    n = late = told = 0; worst = 0; lost = 0; from = now; jit_from = jit; used_from = used;
 }

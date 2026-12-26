@@ -1,6 +1,7 @@
 //! Clean-room `libre2jit.a` entrypoint: on-device x86-64 -> ARM64/x86-64 Cranelift JIT
 //! for multi-module Win64 PE images (zero copyrighted game bytes).
 
+pub mod ahead;
 pub mod arena;
 pub mod cache;
 pub mod cpu;
@@ -10,6 +11,7 @@ pub mod lower_ext;
 pub mod memory;
 pub mod sha256;
 
+use crate::ahead::{Ahead, Progress};
 use crate::arena::{CodeTable, WxArena};
 use crate::cache::{DiskCache, FLAG_EH};
 use crate::cpu::*;
@@ -27,6 +29,10 @@ struct JitEngine {
     compiled_count: AtomicU64,
     cache_loaded_count: AtomicU64,
     prepare_total: AtomicU64,
+    ahead: RwLock<Option<Ahead>>,
+    ahead_progress: Progress,
+    /// Functions taken from the file of `ahead`, while playing.
+    ahead_used: AtomicU64,
 }
 
 impl JitEngine {
@@ -40,6 +46,9 @@ impl JitEngine {
             compiled_count: AtomicU64::new(0),
             cache_loaded_count: AtomicU64::new(0),
             prepare_total: AtomicU64::new(0),
+            ahead: RwLock::new(None),
+            ahead_progress: Progress::default(),
+            ahead_used: AtomicU64::new(0),
         }
     }
 
@@ -58,6 +67,9 @@ impl JitEngine {
 
         let _guard = self.compile_lock.lock().unwrap();
         if let Some(hit) = self.nt_table.get_tagged(target) {
+            return Some(hit);
+        }
+        if let Some(hit) = self.from_ahead(target) {
             return Some(hit);
         }
 
@@ -116,6 +128,69 @@ impl JitEngine {
             );
         }
         Some((func, has_eh))
+    }
+
+    /// A function that was translated ahead of time, with its neighbours. (The lock is held.)
+    fn from_ahead(&self, target: u64) -> Option<(SeNtFn64, bool)> {
+        let g = self.ahead.read().unwrap();
+        let mut found = g.as_ref()?.read(target);
+        found.retain(|f| f.va == target || self.nt_table.get_tagged(f.va).is_none());
+        if let (Some(f), Some(dc)) = (found.first(), self.cache.read().unwrap().as_ref()) {
+            // The game needs this one: next time it is loaded with the others at the start.
+            dc.append(f.va, if f.has_eh { FLAG_EH } else { 0 }, &f.code);
+        }
+        for f in found.iter_mut() {
+            lower::patch_relocs(&mut f.code.bytes, &f.code.relocs).ok()?;
+        }
+        let codes: Vec<&[u8]> = found.iter().map(|f| f.code.bytes.as_slice()).collect();
+        let at = self.arena.emit_live_many(&codes).ok()?;
+        let mut hit = None;
+        for (f, p) in found.iter().zip(at) {
+            let func: SeNtFn64 = unsafe { core::mem::transmute(p) };
+            self.nt_table.insert_tagged(f.va, func, f.has_eh);
+            if f.va == target {
+                hit = Some((func, f.has_eh));
+            }
+        }
+        self.ahead_used.fetch_add(1, Ordering::Relaxed);
+        hit
+    }
+
+    /// Ahead of time: the rest of the program (see `ahead.rs`). `W64_AHEAD=0`: not.
+    fn prepare_ahead(&self) {
+        if std::env::var("W64_AHEAD").is_ok_and(|v| v == "0") {
+            return;
+        }
+        let Some((dir, tag, pe_size)) = self.cache.read().unwrap().as_ref().and_then(|c| c.place()) else { return };
+        let Some(mut a) = Ahead::open(&dir, &tag, pe_size) else { return };
+        if !a.complete {
+            let free = ahead::free_space(&dir);
+            if free < 2000 << 20 {
+                eprintln!("[ahead] only {} MB free: functions are translated while playing", free >> 20);
+            } else {
+                let t0 = std::time::Instant::now();
+                let imgs = self.images.read().unwrap();
+                let Some(pe) = imgs.first() else { return };
+                let cores = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_CONF) }.clamp(1, 8) as usize;
+                eprintln!("[ahead] {} functions are there, the rest of the program is translated on {cores} cores", a.len());
+                let r = a.build(
+                    pe,
+                    pe.entry(),
+                    cores,
+                    &|va| self.nt_table.get_tagged(va).is_some(),
+                    &|d| lower::compile_function(d, 0, true),
+                    &self.ahead_progress,
+                );
+                match r {
+                    Ok(n) => eprintln!("[ahead] {n} functions translated in {:.1} s", t0.elapsed().as_secs_f32()),
+                    Err(e) => eprintln!("[ahead] stopped: {e}"),
+                }
+            }
+        }
+        // (All known before the game's first step: the loading screen need not wait for the rounding.)
+        self.ahead_progress.done.store(self.ahead_progress.total.load(Ordering::Relaxed), Ordering::Relaxed);
+        eprintln!("[ahead] {} functions ready in the file, {} MB, complete {}", a.len(), a.bytes() >> 20, a.complete as u8);
+        *self.ahead.write().unwrap() = Some(a);
     }
 
     /// Translates some functions together, without the lock (only the entry into the table and the file needs it).
@@ -371,6 +446,21 @@ pub unsafe extern "C" fn w64_jit_add_image(
 #[no_mangle]
 pub extern "C" fn w64_jit_prepare() {
     engine().prepare();
+    engine().prepare_ahead();
+}
+
+/// The work ahead of time: how many functions, how many of them are done, and how many the game took from the file.
+#[no_mangle]
+pub unsafe extern "C" fn w64_jit_ahead(total: *mut u64, done: *mut u64, used: *mut u64) {
+    let v = ENGINE.get().map_or((0, 0, 0), |e| {
+        let p = &e.ahead_progress;
+        (p.total.load(Ordering::Relaxed), p.done.load(Ordering::Relaxed), e.ahead_used.load(Ordering::Relaxed))
+    });
+    for (p, v) in [(total, v.0), (done, v.1), (used, v.2)] {
+        if !p.is_null() {
+            *p = v;
+        }
+    }
 }
 
 /// The runtime changed the program's code at `va` in memory: the function there is translated from what is there now. (Not

@@ -257,6 +257,8 @@ pub struct DiskCache {
     pub stale: Vec<u64>,
     pe_size: u64,
     writer: Mutex<Option<File>>,
+    /// The part of the file's name that says for which processor, options and program its code is.
+    tag: String,
 }
 
 impl DiskCache {
@@ -283,7 +285,8 @@ impl DiskCache {
         };
         let caps = host_arm64_caps();
         let tso = arm_tso_mode();
-        let cur_name = format!("wdjit-v{CACHE_VERSION}-{arch}-c{caps}-t{tso}-o{}-{pe_sha16}.bin", Opts::host().tag());
+        let tag = format!("{arch}-c{caps}-t{tso}-o{}-{pe_sha16}", Opts::host().tag());
+        let cur_name = format!("wdjit-v{CACHE_VERSION}-{tag}.bin");
         // Files of other versions: for this program they say which functions it needs (`old_functions`); the rest goes away.
         let mut old = Vec::new();
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -364,9 +367,15 @@ impl DiskCache {
                 stale,
                 pe_size,
                 writer: Mutex::new(writer),
+                tag,
             }),
             loaded,
         )
+    }
+
+    /// Where the file for the translation ahead of time goes: folder, tag, size of the program.
+    pub fn place(&self) -> Option<(PathBuf, String, u64)> {
+        Some((self.path.parent()?.to_path_buf(), self.tag.clone(), self.pe_size))
     }
 
     pub fn old_functions(&self) -> Vec<u64> {

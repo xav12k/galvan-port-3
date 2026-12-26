@@ -90,6 +90,7 @@
     <string name="boot_jit_title">Starting GALVAN…</string>
     <string name="boot_jit_init">Loading Unreal Engine &amp; JIT cache (first launch takes 1–3 min)…</string>
     <string name="boot_jit_cached">Loaded %1$d cached functions — initializing Vulkan…</string>
+    <string name="boot_ahead">Getting the whole game code ready: %1$d %%\nOnly this once, some minutes. After that it does not stop the game any more.\nIf you close the app, it goes on next time.</string>
     <string name="boot_jit_again">Making the game code faster: %1$d %%\nOnly this once after the update. Please keep the app open.</string>
     <string name="boot_jit_compiling">Compiling JIT: %1$d new (%2$d cached) — please wait…</string>
 </resources>

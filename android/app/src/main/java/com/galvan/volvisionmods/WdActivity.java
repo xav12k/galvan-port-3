@@ -70,7 +70,10 @@ public class WdActivity extends SDLActivity {
                 }
                 long comp = st[0], cached = st[1];
                 long total = st.length >= 4 ? st[3] : 0;
-                if (total > 0 && comp < total * 98 / 100) {
+                long all = st.length >= 7 ? st[5] : 0, ready = st.length >= 7 ? st[6] : 0;
+                if (all > 1000 && ready < all) {
+                    bootSubView.setText(getString(R.string.boot_ahead, (int) (ready * 100 / all)));
+                } else if (total > 0 && comp < total * 98 / 100) {
                     bootSubView.setText(getString(R.string.boot_jit_again, (int) (comp * 100 / total)));
                 } else if (comp > 0) {
                     bootSubView.setText(getString(R.string.boot_jit_compiling, comp, cached));
