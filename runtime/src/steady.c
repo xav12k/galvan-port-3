@@ -45,7 +45,8 @@ static void judge(uint64_t now, int target, int steady, double fps, double work,
         s.bad++;
         /* (Not when the main thread is the limit: on a hot phone the graphics chip's heat takes the processor's clock down, 2.9 to
          * 1.3 GHz in 0.2.0's log, and the pictures come later still.) */
-        if (gpu >= 45 && work < have * 0.8) gpu_kgsl_faster();
+        /* (0.2.7's and 0.2.8's logs: asked for at 46 to 56 % busy, and then held for minutes in which the chip had 30 % to do.) */
+        if (gpu >= 65 && work < have * 0.8) gpu_kgsl_faster();
         if (!steady || s.bad < 3 || s.lv == lowest) return;
         if (s.tried && now - s.up_at < 40000000000ull) { s.hold = s.hold ? s.hold * 2 : 24000000000ull; if (s.hold > 200000000000ull) s.hold = 200000000000ull; }
         s.hold_until = now + (s.hold ? s.hold : 12000000000ull);

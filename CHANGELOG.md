@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.9
+- Less heat: the graphics chip is no longer held at its highest clock while it has little to do. That heat took the processor's clock down, and with it the frame rate in the city.
+- The log says how hot the phone is (`[heat]`).
+
 ## v0.2.8
 - Ahead of time: the whole game code (about 369,000 functions) is translated once, before the game starts, with a percentage on the loading screen. Until now a function was translated when the game first called it, and the largest ones stopped the picture for up to 0.4 s.
 - The translated code stays in a file and is read when it is needed, so the game uses no more memory. The file takes up to about 0.8 GB of storage; with less than 2 GB free it is left out and all goes on as before.

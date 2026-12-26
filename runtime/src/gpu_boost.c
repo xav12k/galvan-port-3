@@ -172,7 +172,12 @@ void gpu_kgsl_busy(int busy) {                          /* every 10 s, from DXVK
     since++;
     if (want_max) {
         easy = busy < 65 ? easy + 1 : 0;
-        if (hold > 0) { hold--; return; }
+        /* Hardly anything to do for 20 s: the processor is the limit, and it needs the heat for itself (0.2.8's log: the city with
+         * the chip 30 % busy at its highest clock and the processor down from 2.5 to 1.1 GHz: 20 pictures a second). */
+        static int idle;
+        idle = busy < 45 ? idle + 1 : 0;
+        if (hold > 0 && idle < 2) { hold--; return; }
+        if (idle >= 2) hold = 0;
         if (easy >= 2) { want_max = 0; easy = since = 0; w64_log("[perf] GPU busy %d%% at its highest clock: the phone chooses the clock", busy); }
     } else if (busy >= 92) {
         want_max = 1; hold = wait;                      /* a minute at least, twice as long each time */

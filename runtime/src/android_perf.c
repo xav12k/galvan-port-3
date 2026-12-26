@@ -256,7 +256,35 @@ static void sweep_prime(void) {                           /* threads made by the
     }
     if (d) closedir(d);
 }
+static int first_cpu(const cpu_set_t *c) {
+    for (int i = 0; i < 32; i++) if (CPU_ISSET(i, c)) return i;
+    return 0;
+}
+/* How hot the phone is, in Android's own words, twice a minute (without it a slow city looks like a slow app). status: 0 none,
+ * 1 light, 2 moderate, 3 severe (the clocks go down), 4 and more critical; the number behind it: 1.0 is where "severe" starts. */
+static void tell_heat(void) {
+    static void *mgr;
+    static int (*status)(void *);
+    static float (*room)(void *, int);
+    static int n, last = -1;
+    if (n++ == 0) {
+        void *lib = dlopen("libandroid.so", RTLD_NOW);
+        void *(*get)(void) = lib ? (void *(*)(void))dlsym(lib, "AThermal_acquireManager") : NULL;
+        if (lib) {
+            status = (int (*)(void *))dlsym(lib, "AThermal_getCurrentThermalStatus");
+            room = (float (*)(void *, int))dlsym(lib, "AThermal_getThermalHeadroom");
+        }
+        if (get && status) mgr = get();
+    }
+    if (!mgr || n % 3 != 1) return;                       /* (a question to another process: every 6 s) */
+    int st = status(mgr);
+    if (st == last && n % 15 != 1) return;
+    last = st;
+    w64_log("[heat] status %d, %.2f of the limit | fast cores %ld and %ld MHz", st, room ? (double)room(mgr, 0) : -1.0,
+            cur_freq(CPU_COUNT(&prime) ? first_cpu(&prime) : 0) / 1000, cur_freq(first_cpu(&rest)) / 1000);
+}
 static void sweep(void) {
+    tell_heat();
     static int32_t render;
     if (have_prime) { prime_or_not(); sweep_prime(); return; }
     if (!have_fast || nfast >= 4 || getenv("USF_PIN_ALL")) return;
