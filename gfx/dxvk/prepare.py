@@ -1191,9 +1191,10 @@ replace("src/dxvk/dxvk_renderpass.cpp",
         "  : m_vkd(device->vkd()) {\n"
         "    m_hasStoreOpNone = device->extensions().qcomRenderPassStoreOps\n"
         "                    || device->extensions().extLoadStoreOpNone;\n"
-        "    // GALVAN: with HP_DXVK_TBDR_OPT=0 only on Mali (vendor 0x13B5), where writing depth back is the dearest\n"
+        "    // (0.1.2 to 0.2.8 had it on Mali alone, never seen working there: a black screen on a Mali-G720. Our Fire Pro app, which\n"
+        "    // has a picture on that very phone, leaves out every such shortcut on the phone's own driver.)\n"
         "    const char* e = getenv(\"HP_DXVK_TBDR_OPT\");\n"
-        "    if (e && *e && !atoi(e) && device->adapter()->deviceProperties().vendorID != 0x13B5)\n"
+        "    if ((e && *e && !atoi(e)) || device->adapter()->deviceProperties().vendorID == 0x13B5)\n"
         "      m_hasStoreOpNone = false;\n"
         "    if (m_hasStoreOpNone)\n"
         "      Logger::info(\"hp: TBDR read-only depth VK_ATTACHMENT_STORE_OP_NONE enabled\");\n"
@@ -1978,6 +1979,27 @@ replace(DV, "    m_submissionQueue   (this) {\n",
         "    m_submissionQueue   (this) {\n    g_hpClipDistance = m_features.core.features.shaderClipDistance;\n    g_hpCullDistance = m_features.core.features.shaderCullDistance;\n")
 replace(GC, "    rsInfo.polygonMode            = state.rs.polygonMode();\n",
         "    rsInfo.polygonMode            = state.rs.polygonMode();\n    if (!m_pipeMgr->m_device->features().core.features.fillModeNonSolid)\n      rsInfo.polygonMode          = VK_POLYGON_MODE_FILL;\n")
+
+# A colour format that this GPU cannot blend into (Mali: 32-bit floats): such a pipeline is not valid, and a mobile driver may
+# draw nothing with it. From our Fire Pro app (gfx/patches/10_adreno_perf.patch), which runs on a Mali-G720.
+replace(GC, "      if ((m_fsOut & (1 << i)) == 0)\n        omBlendAttachments[i].colorWriteMask = 0;\n",
+        "      if ((m_fsOut & (1 << i)) == 0)\n        omBlendAttachments[i].colorWriteMask = 0;\n\n"
+        "      const VkFormat hpFormat = passFormat.color[i].format;\n"
+        "      if (omBlendAttachments[i].blendEnable && hpFormat != VK_FORMAT_UNDEFINED\n"
+        "       && !(m_pipeMgr->m_device->adapter()->formatProperties(hpFormat).optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) {\n"
+        "        static std::atomic<uint32_t> told{0};\n"
+        "        if (told++ < 4) Logger::warn(str::format(\"hp: this GPU cannot blend into \", hpFormat, \": drawn without\"));\n"
+        "        omBlendAttachments[i].blendEnable = VK_FALSE;\n"
+        "      }\n")
+replace(GC, '#include "dxvk_graphics.h"\n', '#include "dxvk_graphics.h"\n#include <atomic>\n')
+
+# The screen's buffers with 8 bits a colour on Mali, as in Fire Pro there. (Unreal asks for 10; Android's compositor on a MediaTek
+# phone is one more thing between such a picture and the screen, and nobody sees the difference at this size.)
+replace("src/d3d11/d3d11_swapchain.cpp", "    uint32_t n = 0;\n\n    switch (Format) {\n",
+        "    uint32_t n = 0;\n\n"
+        "    if (Format == DXGI_FORMAT_R10G10B10A2_UNORM && m_device->adapter()->deviceProperties().vendorID == 0x13B5)\n"
+        "      Format = DXGI_FORMAT_R8G8B8A8_UNORM;\n\n"
+        "    switch (Format) {\n")
 
 # ---- a graphics driver that has stopped for good ----------------------------------------------
 QU = "src/dxvk/dxvk_queue.cpp"

@@ -410,6 +410,13 @@ HpFrameGen* hpFrameGen(const Rc<DxvkDevice>& device, VkExtent2D size) {
     if (s == -1) {
         const char* e = getenv("W64_FG");
         if (!e || *e != '1' || size.width < 64) { state = 0; return nullptr; }
+        // A black screen on a Mali-G720 with it (0.2.8), and Bloodframe itself calls Mali untested. W64_FG_MALI=1: all the same.
+        const char* m = getenv("W64_FG_MALI");
+        if (device->adapter()->deviceProperties().vendorID == 0x13B5 && !(m && *m == '1')) {
+            w64_log("[fg] off on Mali: the game's own pictures only");
+            state = 0;
+            return nullptr;
+        }
         state = 1;
         fg = new FrameGen(device, size);
         std::thread([] {

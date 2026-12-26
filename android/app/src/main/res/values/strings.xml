@@ -31,6 +31,7 @@
     <string name="fg_getting">Frame generation model: file %1$d of %2$d</string>
     <string name="fg_on">Frame generation is on</string>
     <string name="fg_failed">Frame generation: %1$s</string>
+    <string name="fg_not_mali">Frame generation does not work on Mali graphics yet</string>
     <string name="fg_fixed">Fixed at 30 → 60 while frame generation is on</string>
     <string name="fps_60">60 FPS (Smooth)</string>
     <string name="setting_driver">Vulkan Driver: %1$s</string>

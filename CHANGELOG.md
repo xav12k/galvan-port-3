@@ -1,6 +1,7 @@
 # Changelog
 
 ## v0.2.9
+- Mali phones, against the black screen: the way our Fire Pro app does it, which has a picture on the same phone. No shortcuts for the depth buffer, no blending into formats the chip cannot blend, 8-bit screen buffers, the usual 64-bit picture format also on Low, and no frame generation (it was on when the screen stayed black).
 - Fixed: with the limit at 60 and frame generation off, the game stayed at 30 after the transformation film (since 0.2.6).
 - Less heat: on a hot phone the graphics chip is no longer held at its highest clock while it has little to do. That heat took the processor's clock down, and with it the frame rate in the city.
 - The log says how hot the phone is (`[heat]`).

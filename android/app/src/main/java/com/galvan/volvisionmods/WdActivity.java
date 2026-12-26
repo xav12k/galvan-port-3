@@ -203,7 +203,8 @@ public class WdActivity extends SDLActivity {
         };
         /* Mali: every pixel of a step goes out to the phone's memory and back, and the geometry stage (light volumes) is slow. */
         String[] onMali = {
-            "r.SceneColorFormat=3", "r.TranslucencyLightingVolumeDim=24", "r.TranslucencyVolumeBlur=0", "r.VolumetricFog=0", "r.SSR.Quality=0",
+            /* (64 bits a pixel, also on Low: every GPU must be able to blend and write into that format, not into the 32-bit one) */
+            "r.SceneColorFormat=4", "r.TranslucencyLightingVolumeDim=24", "r.TranslucencyVolumeBlur=0", "r.VolumetricFog=0", "r.SSR.Quality=0",
             "r.HeterogeneousVolumes=0", "r.RefractionQuality=0", "r.SubsurfaceScattering=0", "r.SSS.Quality=0", "r.SSS.Scale=0",
         };
         /* a small one: fewer, smaller textures as well (each is converted for it when it is loaded), nearly no far detail */

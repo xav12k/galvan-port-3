@@ -40,8 +40,10 @@ final class FrameGen {
         for (String[] f : FILES) if (!new File(dir(a), f[0]).isFile()) return false;
         return true;
     }
+    /** Not on Mali: a black screen there (0.2.8, Mali-G720). */
+    static boolean possible(Activity a) { return Gpu.mali(Gpu.name(a)) == Gpu.NOT_MALI; }
     static boolean on(Activity a) {
-        return a.getSharedPreferences(Launcher.PREFS, Activity.MODE_PRIVATE).getBoolean(PREF, false) && ready(a);
+        return possible(a) && a.getSharedPreferences(Launcher.PREFS, Activity.MODE_PRIVATE).getBoolean(PREF, false) && ready(a);
     }
 
     interface Told { void say(String text, boolean over); }
@@ -49,6 +51,7 @@ final class FrameGen {
     /** Off, or on; the first time it asks before it fetches the model. */
     static void toggle(Activity a, Told t) {
         SharedPreferences p = a.getSharedPreferences(Launcher.PREFS, Activity.MODE_PRIVATE);
+        if (!possible(a)) { t.say(a.getString(R.string.fg_not_mali), true); return; }
         if (on(a)) { p.edit().putBoolean(PREF, false).apply(); t.say("", true); return; }
         if (ready(a)) { p.edit().putBoolean(PREF, true).apply(); t.say("", true); return; }
         new AlertDialog.Builder(a)
