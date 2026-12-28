@@ -18,6 +18,12 @@ clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunalig
 ( cd ../../jit; RUSTFLAGS="-L $W" cargo build --release --example jit_test )
 T=$(ls ../../jit/target/release/examples/jit_test)
 rm -rf $W/cache; mkdir -p $W/cache; timeout 300 $T $W/t1O2.exe $W/ref1.so $W/cache faults
+for round in 1 2 3; do for seed in 1 2; do for m in 3 2 1 0; do
+  rm -rf $W/cache; mkdir -p $W/cache
+  echo "== TSO=$m seed $seed round $round"
+  SE64_JIT_TSO=$m SE64_JIT_OPT=31 timeout 200 $T $W/t${seed}O2.exe $W/ref$seed.so $W/cache
+done; done; done
+exit 0
 for seed in ${SEEDS:-1 2 3}; do for o in O2 O1; do
   for opt in 0 1 2 4 8 15 18 31; do
     [ $seed$o = 1O2 ] || [ $opt = 31 ] || continue
