@@ -90,7 +90,9 @@ final class GameImporter {
         return cur.isFile();
     }
 
-    static final String[] NEEDED = { MAIN_EXE, MAIN_DLL, MAIN_DAT, MAIN_UCAS };
+    /* the Engine folder sits next to Galvan: without it the game stops at once (0.3.27: a folder with Galvan only was taken) */
+    static final String ENGINE_DLL = "Engine/Binaries/ThirdParty/Ogg/Win64/VS2015/libogg_64.dll";
+    static final String[] NEEDED = { MAIN_EXE, MAIN_DLL, MAIN_DAT, MAIN_UCAS, ENGINE_DLL };
     static List<String> missing(File dir) {
         List<String> no = new ArrayList<>();
         for (String f : NEEDED) if (!hasRelFileCI(dir, f)) no.add(f);

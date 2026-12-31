@@ -2,6 +2,7 @@
 
 ## v0.3.28
 
+- Game files: the Engine folder is now checked too, so a folder without it is not taken as the game.
 - Logs now show what happened just before the game closes by itself.
 
 ## v0.3.27

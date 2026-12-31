@@ -255,7 +255,7 @@ public class Launcher extends Activity {
             lines.add(Words.t("Please check your game folder."));
             if (f.part != null) {
                 lines.add(Words.t("Files are missing in %s:", f.part.getName()));
-                for (String m : f.missing) lines.add(m.substring(m.lastIndexOf('/') + 1));
+                for (String m : f.missing) lines.add(m.startsWith("Engine/") ? Words.t("the Engine folder") : m.substring(m.lastIndexOf('/') + 1));
             } else if (f.archive != null) lines.add(Words.t("Unpack this file first: %s", f.archive.getName()));
             else lines.add(Words.t("It has the folders Engine and Galvan in it. Put it into Download, then try again."));
             buttons.add(new String[] { Words.t("TRY AGAIN"), "find" });
