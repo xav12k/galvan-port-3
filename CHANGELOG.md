@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.28
+
+- Logs now show what happened just before the game closes by itself.
+
 ## v0.3.27
 
 - Memory fix for phones with 4 GB, which may stop the game closing at start.

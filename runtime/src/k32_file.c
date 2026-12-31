@@ -312,6 +312,7 @@ static void CreateFileW_(CPU *c)
     uint64_t h = open_file(p, AU(1), AU(4), AU(5));
     static int ftrace = -1;
     if (ftrace < 0) ftrace = getenv("W64_FILES") != NULL;
+    w64_note_file("open", u, h != INVALID_HANDLE);
     if (ftrace) w64_log("[file] CreateFileW %s acc %#x disp %u -> %#llx", u, AU(1), AU(4), (unsigned long long)h);
     else if (h == INVALID_HANDLE && w64_trace) w64_log("[file] CreateFileW %s (%s) failed %u", u, p, w64_get_last_error());
     free(u);
@@ -575,7 +576,8 @@ static void GetFileAttributesW_(CPU *c)
 {
     char p[1024]; struct stat st;
     host_path_w(AW(0), p, sizeof p);
-    if (stat(p, &st)) { w64_set_last_error(errno_to_win(errno)); RET(0xFFFFFFFFu); }
+    if (stat(p, &st)) { w64_note_file("attr", p, 0); w64_set_last_error(errno_to_win(errno)); RET(0xFFFFFFFFu); }
+    w64_note_file("attr", p, 1);
     RET(attrs_of(&st, p));
 }
 static void GetFileAttributesA_(CPU *c)
@@ -589,7 +591,8 @@ static void GetFileAttributesExW_(CPU *c)
 {
     char p[1024];
     host_path_w(AW(0), p, sizeof p);
-    if (!fill_attr_data(p, AP(2))) { w64_set_last_error(errno_to_win(errno)); RET(0); }
+    if (!fill_attr_data(p, AP(2))) { w64_note_file("attr", p, 0); w64_set_last_error(errno_to_win(errno)); RET(0); }
+    w64_note_file("attr", p, 1);
     RET(1);
 }
 static void CreateDirectoryW_(CPU *c)
@@ -692,6 +695,7 @@ static uint64_t find_first(const char *win, uint8_t *data)
     while (ow > win && ow[-1] != '\\' && ow[-1] != '/') ow--;
     snprintf(f->pat, sizeof f->pat, "%s", ow);
     f->d = opendir(f->dir);
+    w64_note_file("list", win, f->d != NULL);
     if (!f->d) { free(f); w64_set_last_error(ERROR_PATH_NOT_FOUND); return INVALID_HANDLE; }
     if (!find_fill(f, data)) { closedir(f->d); free(f); w64_set_last_error(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE; }
     return w64_handle_new(H_FIND, f);

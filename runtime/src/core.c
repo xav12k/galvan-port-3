@@ -46,6 +46,49 @@ void w64_log(const char *fmt, ...)
     pthread_mutex_unlock(&g_log_mu);
 }
 
+/* What led up to a quit: the last Windows calls of each thread and the last files the game looked for, printed with the backtrace
+ * (TerminateProcess, ExitProcess, exit, PostQuitMessage). The game's own log is compiled out of the shipping exe, so this is how a
+ * quit with no message box gets a reason. */
+#define RECENT_CALLS 40
+static __thread const char *t_recent[RECENT_CALLS];
+static __thread unsigned t_recent_n;
+static inline void recent_call(const char *name) { t_recent[t_recent_n++ % RECENT_CALLS] = name; }
+#define RECENT_FILES 48
+static struct { char path[200]; int ok; } g_rfile[RECENT_FILES];
+static unsigned g_rfile_n;
+static pthread_mutex_t g_rfile_mu = PTHREAD_MUTEX_INITIALIZER;
+void w64_note_file(const char *what, const char *path, int ok)
+{
+    if (!path) return;
+    pthread_mutex_lock(&g_rfile_mu);
+    unsigned i = g_rfile_n++ % RECENT_FILES;
+    snprintf(g_rfile[i].path, sizeof g_rfile[i].path, "%s %s", what, path);
+    g_rfile[i].ok = ok;
+    pthread_mutex_unlock(&g_rfile_mu);
+}
+static uint64_t g_start_ns;
+__attribute__((constructor)) static void recent_start(void) { g_start_ns = w64_now_ns(); }
+static void dump_recent(void)
+{
+    w64_log("  %.1f s after start", (double)(w64_now_ns() - g_start_ns) / 1e9);
+    unsigned n = t_recent_n < RECENT_CALLS ? t_recent_n : RECENT_CALLS;
+    char line[1600]; size_t at = 0;
+    line[0] = 0;
+    for (unsigned k = 0; k < n; k++) {
+        const char *nm = t_recent[(t_recent_n - n + k) % RECENT_CALLS];
+        at += (size_t)snprintf(line + at, at < sizeof line ? sizeof line - at : 0, "%s%s", k ? " > " : "", nm ? nm : "?");
+        if (at >= sizeof line) break;
+    }
+    w64_log("  this thread's last Windows calls: %s", line);
+    pthread_mutex_lock(&g_rfile_mu);
+    unsigned m = g_rfile_n < RECENT_FILES ? g_rfile_n : RECENT_FILES;
+    for (unsigned k = 0; k < m; k++) {
+        unsigned i = (g_rfile_n - m + k) % RECENT_FILES;
+        w64_log("  file: %s -> %s", g_rfile[i].path, g_rfile[i].ok ? "found" : "NOT FOUND");
+    }
+    pthread_mutex_unlock(&g_rfile_mu);
+}
+
 /* Return addresses on the guest stack, filtered to the image: an approximate
  * guest call chain (no frame pointers needed). */
 void w64_backtrace(CPU *c)
@@ -65,7 +108,7 @@ void w64_backtrace(CPU *c)
             w64_log("  [rsp+%#llx] %#llx", (unsigned long long)(p - c->rsp), (unsigned long long)v);
             n++;
         }
-    }
+    }    dump_recent();
 }
 
 void w64_fatal(CPU *c, const char *fmt, ...)
@@ -552,6 +595,7 @@ void dispatch(CPU *c, uint64_t target)
         boot_import(s->fn);
         if (w64_trace) w64_log("[imp] %s", s->name);
         t_cur_slot = i;
+        recent_call(s->name);
         if (!s->fn) { unimpl_import(c); return; }
         if (t_reg) {
             int64_t sv = t_reg->slot;
