@@ -42,6 +42,7 @@ namespace dxvk { HpFrameGen* hpFrameGen(const Rc<DxvkDevice>&, VkExtent2D) { ret
 extern "C" void w64_log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 extern "C" uint64_t hp_wsi_surface_gen(void);
 extern "C" ANativeWindow* hp_wsi_window_ref(int32_t* w, int32_t* h);      // acquired; the size on the screen
+extern "C" void hp_wsi_get_screen(uint32_t* w, uint32_t* h);              // the size of the window's buffers
 extern "C" void* hp_vk_entry(void);
 extern "C" volatile int usf_fg_pause;                      // runtime/src/steady.c: the chip has no time for made pictures
 extern "C" int film_covers(void);                          // runtime/src/film.c
@@ -316,9 +317,15 @@ private:
         m_layerGen = gen;
         // Since Android 12 what stretches the small buffers of the game's surface to the screen stretches the layers above it as
         // well (0.2.0 was stretched twice): there the layer has the size of the buffers, before it had that of the screen.
+        // In the buffers' size, not the pictures': the game's own back buffer can be larger than the window's buffers (a resolution
+        // kept in its settings from a higher setting), and the layer was then stretched once more (0.3.28: the picture too big).
         const bool inBuffers = android_get_device_api_level() >= 31;
-        m_onScreen = inBuffers ? ARect{ 0, 0, int32_t(m_size.width), int32_t(m_size.height) } : ARect{ 0, 0, m_vw, m_vh };
-        w64_log("[fg] layer %s, %dx%d on a screen of %dx%d", m_layer ? "made" : "refused", m_onScreen.right, m_onScreen.bottom, m_vw, m_vh);
+        uint32_t bw = 0, bh = 0;
+        hp_wsi_get_screen(&bw, &bh);
+        if (!bw || !bh) { bw = m_size.width; bh = m_size.height; }
+        m_onScreen = inBuffers ? ARect{ 0, 0, int32_t(bw), int32_t(bh) } : ARect{ 0, 0, m_vw, m_vh };
+        w64_log("[fg] layer %s: pictures %ux%u shown at %dx%d, screen %dx%d", m_layer ? "made" : "refused", m_size.width, m_size.height,
+                m_onScreen.right, m_onScreen.bottom, m_vw, m_vh);
         if (!m_layer) fail("layer", 0);
         return m_layer != nullptr;
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.29
+
+- Fixed the picture being too big for the screen with frame generation on.
+
 ## v0.3.28
 
 - Game files: auto detect finds the game by its exe, and finds the Engine folder even when it was moved.
