@@ -43,6 +43,7 @@ final class GameFinder {
     static Found look(List<File> roots, Step step) {
         final Found r = new Found();
         int zipsOpened = 0;
+        File exeRoot = null;
         final long t0 = System.nanoTime();
         ArrayDeque<At> todo = new ArrayDeque<>();
         for (File f : roots) if (f != null) todo.add(new At(f, 0));
@@ -58,12 +59,18 @@ final class GameFinder {
                 if (f.isDirectory()) {
                     if (n.equals("galvan")) galvan = true;
                     if (!skip(n, a.depth)) dirs.add(f);
+                } else if (n.equals("galvan-win64-shipping.exe") && r.game == null) {
+                    /* the game's exe, wherever it is: its game folder is three up (<game>/Galvan/Binaries/Win64) */
+                    File root = f.getParentFile() == null || f.getParentFile().getParentFile() == null ? null
+                        : f.getParentFile().getParentFile().getParentFile();
+                    if (root != null && root.getParentFile() != null && GameImporter.missing(root.getParentFile()).isEmpty()) exeRoot = root.getParentFile();
                 } else if (f.length() > 300L << 20) {
                     /* a .zip is looked into when its name does not say GALVAN: the game in it is unpacked by the app (UNPACK IT) */
                     if (n.endsWith(".zip") && r.pack == null && (n.contains("galvan") || zipsOpened++ < 30 && GameImporter.zipHasGame(f))) r.pack = f;
                     else if (n.contains("galvan") && (n.endsWith(".rar") || n.endsWith(".7z")) && r.archive == null) r.archive = f;
                 }
             }
+            if (exeRoot != null) { r.game = exeRoot; break; }
             if (galvan) {
                 List<String> no = GameImporter.missing(a.dir);
                 if (no.isEmpty()) { r.game = a.dir; break; }

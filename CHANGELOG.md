@@ -2,7 +2,7 @@
 
 ## v0.3.28
 
-- Game files: the Engine folder is now checked too, so a folder without it is not taken as the game.
+- Game files: auto detect finds the game by its exe, and finds the Engine folder even when it was moved.
 - Logs now show what happened just before the game closes by itself.
 
 ## v0.3.27

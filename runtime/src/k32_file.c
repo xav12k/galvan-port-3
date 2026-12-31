@@ -87,6 +87,21 @@ static void ci_resolve(char *p)
     snprintf(p, 1024, "%s", out);
 }
 
+/* W64_ENGINE_DIR: the game's Engine folder when the player keeps it somewhere other than next to Galvan. A host path under
+ * <gamedir>/Engine is turned into one under that folder. Returns 1 when it did. */
+int w64_engine_path(char *p, size_t cap)
+{
+    static const char *ed = (const char *)-1;
+    if (ed == (const char *)-1) { ed = getenv("W64_ENGINE_DIR"); if (ed && !*ed) ed = NULL; if (ed) w64_log("[path] the Engine folder is read from %s", ed); }
+    if (!ed || !w64_gamedir[0]) return 0;
+    size_t gl = strlen(w64_gamedir);
+    if (strncmp(p, w64_gamedir, gl) || p[gl] != '/' || strncasecmp(p + gl + 1, "engine", 6) || (p[gl + 7] != '/' && p[gl + 7] != 0)) return 0;
+    char t[1400];
+    snprintf(t, sizeof t, "%s%s", ed, p + gl + 7);
+    snprintf(p, cap, "%s", t);
+    return 1;
+}
+
 void w64_host_path(const char *win, char *out, size_t cap)
 {
     char tmp[1024], norm[1024];
@@ -115,6 +130,7 @@ void w64_host_path(const char *win, char *out, size_t cap)
         *w++ = *r++;
     }
     *w = 0;
+    w64_engine_path(tmp, sizeof tmp);
     ci_resolve(tmp);
     /* Overlay check: any file previously written under C:\Game\... lives in <userdir>/game_overlay/ */
     if (w64_userdir[0] && w64_gamedir[0]) {

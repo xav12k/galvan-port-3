@@ -1154,6 +1154,8 @@ public class Launcher extends Activity {
                 android.widget.Toast.LENGTH_LONG).show();
         Intent i = new Intent(this, WdActivity.class);
         i.putExtra("game_dir", gameDir(this).getAbsolutePath());
+        File engine = GameImporter.engineFor(gameDir(this));
+        if (engine != null) i.putExtra("engine_dir", engine.getAbsolutePath());
         i.putExtra("user_dir", userDir(this).getAbsolutePath());
         i.putExtra("save_dir", saveDir(this).getAbsolutePath());
         final boolean weak = weak(this);

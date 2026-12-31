@@ -95,8 +95,38 @@ final class GameImporter {
     static final String[] NEEDED = { MAIN_EXE, MAIN_DLL, MAIN_DAT, MAIN_UCAS, ENGINE_DLL };
     static List<String> missing(File dir) {
         List<String> no = new ArrayList<>();
-        for (String f : NEEDED) if (!hasRelFileCI(dir, f)) no.add(f);
+        for (String f : NEEDED) if (!hasRelFileCI(dir, f) && !(f == ENGINE_DLL && engineFor(dir) != null)) no.add(f);
         return no;
+    }
+
+    /** The Engine folder of the game in root: root/Engine as the PC game has it, or one moved away from there (into the Galvan folder,
+     * one level up, or a few folders down), so that the game still finds it. Null when there is none. */
+    static File engineFor(File root) {
+        if (root == null) return null;
+        final String in = "Binaries/ThirdParty/Ogg/Win64/VS2015/libogg_64.dll";
+        File e = findChildCI(root, "Engine");
+        if (e != null && hasRelFileCI(e, in)) return e;
+        File g = findChildCI(root, "Galvan");
+        e = g == null ? null : findChildCI(g, "Engine");
+        if (e != null && hasRelFileCI(e, in)) return e;
+        File up = root.getParentFile();
+        e = up == null ? null : findChildCI(up, "Engine");
+        if (e != null && hasRelFileCI(e, in)) return e;
+        java.util.ArrayDeque<File> todo = new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<Integer> depth = new java.util.ArrayDeque<>();
+        todo.add(root); depth.add(0);
+        while (!todo.isEmpty()) {
+            File d = todo.poll(); int n = depth.poll();
+            File[] list = d.listFiles();
+            if (list == null) continue;
+            for (File f : list) {
+                if (!f.isDirectory()) continue;
+                String nm = f.getName();
+                if (nm.equalsIgnoreCase("Engine") && hasRelFileCI(f, in)) return f;
+                if (n < 3 && !nm.equalsIgnoreCase("Content") && !nm.startsWith(".")) { todo.add(f); depth.add(n + 1); }
+            }
+        }
+        return null;
     }
     static boolean installed(File dir) { return dir != null && missing(dir).isEmpty(); }
 
