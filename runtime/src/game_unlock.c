@@ -1391,10 +1391,15 @@ static void find_trix(uint64_t who)
             if (!eye && names_eyes(mat)) face = 1;
         }
         if (ben && face && !names_eyes(mat)) face = 0;
+        /* 0.3.37: the trousers took the shirt's red. A part of his own for the legs, by its name: the trousers' colours only, the shoes left alone */
+        const int legs = ben && clothes && (strcasestr(d, "pant") || strcasestr(d, "trouser") || strcasestr(d, "leg") || strcasestr(d, "lower") || strcasestr(d, "bottom") || strcasestr(d, "jean"));
+        if (ben && clothes && (strcasestr(d, "shoe") || strcasestr(d, "feet") || strcasestr(d, "foot") || strcasestr(d, "sneaker"))) clothes = 0;
         if (hit) clothes = face = eye = 0;
         if (hair) clothes = face = eye = 0;
-        if (!hit && !hair && !clothes && !face && !eye) continue;
-        const int mine = hair ? 2 : clothes ? 3 : eye ? 4 : face ? 5 : 0;      /* 5: the face, where only the eyes' colours count */
+        /* Special Ben: an alien's own green (bands, visor, the lines on the body) turns red, like the Omnitrix */
+        const int alien = !ben && !hit && !hair && !clothes && !face && !eye && M.special > 0;
+        if (!hit && !hair && !clothes && !face && !eye && !alien) continue;
+        const int mine = hair ? 2 : clothes ? 3 : eye ? 4 : face ? 5 : alien ? 6 : 0;      /* 5: the face, where only the eyes' colours count; 6: an alien, only its green */
         uint64_t mid = mat;
         if (!derives(mat, "MaterialInstanceDynamic")) {
             const uint64_t fn = function(g64(at[i].o + 0x10), "CreateDynamicMaterialInstance"), e = fn ? parm(fn, NULL, "IntProperty", 0) : 0, s = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0, r = fn ? parm(fn, NULL, "ObjectProperty", 1) : 0;
@@ -1405,6 +1410,21 @@ static void find_trix(uint64_t who)
             memcpy(&mid, p + g32(r + 0x44), 8); free(p);
             if (!alive(mid)) continue;
         }
+        /* the detector: which pictures it uses (the colours may be drawn into them, then no colour setting changes them) */
+        if (tell && mine >= 2) {
+            char tl[600], tx[128]; int tn = 0; tl[0] = 0;
+            for (uint64_t u = mat; alive(u) && tn < 540; ) {
+                const uint64_t v = variable(g64(u + 0x10), "TextureParameterValues"), a = v ? g64(u + g32(v + 0x44)) : 0;
+                const int cnt = v ? (int)g32(u + g32(v + 0x44) + 8) : 0;
+                for (int x = 0; a && x < cnt && x < 24 && tn < 540; x++) {
+                    const uint64_t tex = g64(a + 40ull * (unsigned)x + 16);
+                    tn += snprintf(tl + tn, sizeof tl - (size_t)tn, "%s\"%s\"=%s", tn ? ", " : "", NM(a + 40ull * (unsigned)x, b), alive(tex) ? NM(tex + 0x18, tx) : "?");
+                }
+                const uint64_t pv = variable(g64(u + 0x10), "Parent"); u = pv ? g64(u + g32(pv + 0x44)) : 0;
+            }
+            w64_log("[omni] %s slot %d (%s): pictures: %s", NM(at[i].o + 0x18, d), at[i].slot, mine == 2 ? "hair" : mine == 3 ? (legs ? "trousers" : "shirt") : mine == 6 ? "alien" : "eyes", tn ? tl : "none");
+        }
+        NM(at[i].o + 0x18, d);
         /* its colours: those that it, or one that it was made from, names */
         uint64_t m = mat; int found = 0;
         for (int k = 0; k < 6 && alive(m); k++) {
@@ -1419,27 +1439,44 @@ static void find_trix(uint64_t who)
                 if (have || !(val.r >= 0 && val.r < 1e4f && val.g >= 0 && val.g < 1e4f && val.b >= 0 && val.b < 1e4f)) continue;
                 const int green = val.g > .02f && val.g > val.r * 1.25f && val.g > val.b * 1.25f;
                 NM(a + 48ull * (unsigned)x, b);
-                if (tell) w64_log("[omni] %s slot %d: colour \"%s\" %.2f %.2f %.2f%s", NM(at[i].o + 0x18, d), at[i].slot, b, (double)val.r, (double)val.g, (double)val.b, green ? " (green)" : "");
+                const char *why = "left alone";
+#define TELL() do { if (tell) w64_log("[omni] %s slot %d: colour \"%s\" %.2f %.2f %.2f%s -> %s", d, at[i].slot, b, (double)val.r, (double)val.g, (double)val.b, green ? " (green)" : "", why); } while (0)
                 const int eyes_here = strcasestr(b, "eye") || strcasestr(b, "iris") || strcasestr(b, "pupil");
                 /* the logo on his shirt: a green colour of it, or one named so (it may glow) */
                 const int logo = mine == 3 && (green || strcasestr(b, "logo") || strcasestr(b, "emblem") || strcasestr(b, "symbol") || strcasestr(b, "stripe") || strcasestr(b, "badge"));
-                if (mine >= 2 && !logo && (strcasestr(b, "emiss") || strcasestr(b, "glow"))) continue;   /* his clothes and hair do not start to shine */
+                if (mine == 6) { if (!green) { TELL(); continue; } why = "alien green -> Omnitrix colour"; TELL();
+                    g_spot[g_spots].mat = mid; memcpy(g_spot[g_spots].name, e, 8); g_spot[g_spots].was = val; g_spot[g_spots++].second = 0; found++; continue; }
+                /* the 10 logo stays as the game draws it (Xavier's picture: a white circle with a black 10) */
+                if (mine == 3 && (strcasestr(b, "logo") || strcasestr(b, "emblem") || strcasestr(b, "symbol") || strcasestr(b, "badge"))) { why = "left alone (logo)"; TELL(); continue; }
+                if (mine >= 2 && !logo && (strcasestr(b, "emiss") || strcasestr(b, "glow"))) { TELL(); continue; }   /* his clothes and hair do not start to shine */
                 const int part = mine == 3 && (strcasestr(b, "pant") || strcasestr(b, "trouser") || strcasestr(b, "jean") || strcasestr(b, "stripe") || strcasestr(b, "trim"));
-                if (mine == 5) { if (!eyes_here) continue; }
-                else if (!logo && !part && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
+                if (mine == 5) { if (!eyes_here) { TELL(); continue; } }
+                else if (!logo && !part && !legs && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) { TELL(); continue; }
                 int kind = mine == 5 ? 4 : mine ? mine : !green;
                 if (mine == 3) {                                  /* the outfit is one material (0.3.36: the trousers turned red too): its parts by name */
                     if (strcasestr(b, "pant") || strcasestr(b, "trouser") || strcasestr(b, "leg") || strcasestr(b, "jean") || strcasestr(b, "bottom")) kind = 6;
                     else if (strcasestr(b, "stripe") || strcasestr(b, "line") || strcasestr(b, "trim") || strcasestr(b, "band")) kind = 7;
-                    else if (strcasestr(b, "skin") || strcasestr(b, "hand") || strcasestr(b, "glove") || strcasestr(b, "shoe") || strcasestr(b, "sole") || strcasestr(b, "lace")) continue;
+                    else if (strcasestr(b, "skin") || strcasestr(b, "hand") || strcasestr(b, "glove") || strcasestr(b, "shoe") || strcasestr(b, "sole") || strcasestr(b, "lace")) { TELL(); continue; }
+                    else {                                        /* no part in its name: by the colour it had (his jacket is green, his trousers dark blue, the stripes white) */
+                        float hi = val.r > val.g ? val.r : val.g, lo = val.r < val.g ? val.r : val.g;
+                        if (val.b > hi) hi = val.b;
+                        if (val.b < lo) lo = val.b;
+                        if (lo > .7f) kind = 7;
+                        else if (hi < .06f) { why = "left alone (black)"; TELL(); continue; }
+                        else if (!green && val.b > val.r * 1.3f && val.b >= val.g && hi < .5f) kind = 6;
+                    }
+                    if (legs && kind == 3) kind = 6;
                 }
+                why = kind == 7 ? "stripes" : kind == 6 ? "trousers" : kind == 4 ? "eyes" : kind == 3 ? (logo ? "shirt (logo)" : "shirt") : kind == 2 ? "hair" : kind ? "Omnitrix 2nd" : "Omnitrix";
+                TELL();
                 g_spot[g_spots].mat = mid; memcpy(g_spot[g_spots].name, e, 8); g_spot[g_spots].was = val;
                 g_spot[g_spots++].second = kind; found++;
             }
             const uint64_t up2 = variable(g64(m + 0x10), "Parent");
             m = up2 ? g64(m + g32(up2 + 0x44)) : 0;
         }
-        if (!found && mine == 5) continue;                /* a face that names no eye colour: left as it is */
+#undef TELL
+        if (!found && (mine == 5 || mine == 6)) continue;                /* a face that names no eye colour: left as it is */
         if (!found) {                                     /* none is named: the usual names, if the game knows them at all */
             static const char *const USUAL[] = { "Emissive Color", "EmissiveColor", "Emissive", "Color", "Glow Color", "GlowColor", "Omnitrix Color", "OmnitrixColor", "Base Color", "BaseColor", "Tint", "Hair Color", "HairColor" };
             for (unsigned y = 0; y < sizeof USUAL / sizeof *USUAL && g_spots < SPOTS; y++) {
