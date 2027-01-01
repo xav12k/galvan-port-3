@@ -143,7 +143,13 @@ static void longjmp_(CPU *c)
 }
 
 /* ---- UCRT heap ---- */
-static void ucrt_malloc_(CPU *c) { size_t n = (size_t)A(0); RET((uint64_t)(uintptr_t)malloc(n ? n : 1)); }
+static void ucrt_malloc_(CPU *c)
+{
+    size_t n = (size_t)A(0);
+    void *p = malloc(n ? n : 1);
+    if (!p) { static int said; if (said++ < 4) { w64_log("[crt] malloc(%llu) failed, from %#llx", (unsigned long long)n, (unsigned long long)rd64(c->rsp)); void w64_backtrace(CPU *); w64_backtrace(c); } }
+    RET((uint64_t)(uintptr_t)p);
+}
 static void ucrt_free_(CPU *c) { free(AP(0)); RETV(); }
 static void set_new_mode_(CPU *c) { RET(0); }
 

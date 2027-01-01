@@ -13,6 +13,8 @@
 
 static void zero_(CPU *c) { RET(0); }
 static void nothing_(CPU *c) { RETV(); }
+/* a host function from inside a host function: it takes its return address off the stack, ours has to stay */
+static uint64_t inner(CPU *c, w64_fn f) { uint64_t sp = c->rsp; f(c); c->rsp = sp; return c->rax; }
 static void pass(CPU *c, const char *dll, const char *name) { w64_fn f = w64_find(dll, name); if (f) f(c); else RET(0); }
 
 static void NtWriteFile_(CPU *c)
@@ -158,7 +160,7 @@ static void time_put_(CPU *c)
     const uint64_t sb = rd64(it + 8), failed = rd64(it);
     const size_t n = strftime(b, sizeof b, f, &t);
     w64_fn put = w64_find("MSVCP140.dll", "?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z");
-    for (size_t i = 0; put && sb && i < n; i++) { c->rcx = sb; c->rdx = (uint8_t)b[i]; put(c); }
+    for (size_t i = 0; put && sb && i < n; i++) { c->rcx = sb; c->rdx = (uint8_t)b[i]; inner(c, put); }
     wr64(out, failed); wr64(out + 8, sb);
     RET(out);
 }
@@ -175,12 +177,27 @@ static void time_getcat_(CPU *c)
     RET(5);
 }
 
-/* codecvt<char16_t, char>: between UTF-16 and UTF-8 */
-static void cvt16_ctor_(CPU *c) { if (A(0)) { memset(AP(0), 0, 16); wr32(A(0) + 8, AU(1)); } RET(A(0)); }
+/* codecvt between UTF-16 and UTF-8. A facet of the program's own (codecvt_utf8) is asked itself: virtual functions
+ * 3 do_always_noconv, 6 do_in, 7 do_out, 8 do_unshift. */
+static void setw_do_(CPU *c) { if (A(0)) wr64(A(0) + 0x28, A(1)); RETV(); }
+static void setw_(CPU *c) { static uint64_t f; if (!f) f = w64_hostfn("std::setw", setw_do_); wr64(A(0), f); wr64(A(0) + 8, A(1)); RET(A(0)); }
+static int own_slot(CPU *c, int slot, int n, uint64_t *r)
+{
+    uint64_t f = A(0) ? rd64(A(0)) : 0, a[8];
+    if (f > 0x10000) f = rd64(f + (uint64_t)slot * 8);
+    if (f <= 0x10000 || W64_IS_SENTINEL(f)) return 0;
+    for (int i = 0; i < n; i++) a[i] = A(i);
+    *r = w64_callv(c, f, n, a, 0);
+    return 1;
+}
+static void cvt16_ctor_(CPU *c) { if (A(0)) { memset((uint8_t *)AP(0) + 8, 0, 8); wr32(A(0) + 8, AU(1)); } RET(A(0)); }
+static void cvt_noconv_(CPU *c) { uint64_t r; if (own_slot(c, 3, 1, &r)) RET(r & 0xFF); RET(1); }
+static void cvt_unshift_(CPU *c) { uint64_t r; if (own_slot(c, 8, 5, &r)) RET(r); wr64(A(4), A(2)); RET(0); }
 static void cvt16_out_(CPU *c)                     /* (this, state, from, from_end, &from_next, to, to_end, &to_next) */
 {
-    uint64_t f = A(2), fe = A(3), t = A(5), te = A(6);
+    uint64_t f = A(2), fe = A(3), t = A(5), te = A(6), v;
     int r = 0;
+    if (own_slot(c, 7, 8, &v)) RET(v);
     while (f < fe) {
         uint32_t u = rd16(f);
         int used = 2;
@@ -195,6 +212,26 @@ static void cvt16_out_(CPU *c)                     /* (this, state, from, from_e
         if (n == 1) o[0] = (uint8_t)u;
         else { for (int i = n - 1; i > 0; i--) { o[i] = (uint8_t)(0x80 | (u & 63)); u >>= 6; } o[0] = (uint8_t)((0xF00u >> n) | u); }
         t += (uint64_t)n; f += (uint64_t)used;
+    }
+    wr64(A(4), f); wr64(A(7), t);
+    RET((uint64_t)r);
+}
+static void cvt16_in_(CPU *c)                      /* the same the other way round */
+{
+    uint64_t f = A(2), fe = A(3), t = A(5), te = A(6), v;
+    int r = 0;
+    if (own_slot(c, 6, 8, &v)) RET(v);
+    while (f < fe) {
+        uint32_t u = rd8(f);
+        int n = u < 0x80 ? 1 : u < 0xC2 ? 0 : u < 0xE0 ? 2 : u < 0xF0 ? 3 : u < 0xF5 ? 4 : 0;
+        if (!n) { r = 2; break; }
+        if (f + (uint64_t)n > fe) { r = 1; break; }
+        if (n > 1) u &= 0x7Fu >> n;
+        for (int i = 1; i < n; i++) u = u << 6 | (rd8(f + (uint64_t)i) & 63u);
+        if (t + (u > 0xFFFF ? 4 : 2) > te) { r = 1; break; }
+        if (u > 0xFFFF) { u -= 0x10000; wr16(t, (uint16_t)(0xD800 | u >> 10)); wr16(t + 2, (uint16_t)(0xDC00 | (u & 1023))); t += 4; }
+        else { wr16(t, (uint16_t)u); t += 2; }
+        f += (uint64_t)n;
     }
     wr64(A(4), f); wr64(A(7), t);
     RET((uint64_t)r);
@@ -215,6 +252,7 @@ static void strtof_(CPU *c)
     char *e = NULL;
     c->xmm[0].f32[0] = strtof(AS(0), &e);
     if (A(1)) wr64(A(1), (uintptr_t)e);
+    RETV();
 }
 static void ldsign_(CPU *c) { RET((c->xmm[0].u64[0] >> 63) ? 0x8000 : 0); }
 static void ftelli64_(CPU *c) { extern FILE *w64_ucrt_fp(uint64_t); FILE *f = w64_ucrt_fp(A(0)); RET(f ? (uint64_t)ftello(f) : (uint64_t)-1); }
@@ -253,8 +291,8 @@ static void wfopen_s_(CPU *c)
     uint64_t out = A(0);
     if (!out) RET(22);
     c->rcx = A(1); c->rdx = A(2);
-    pass(c, "api-ms-win-crt-stdio-l1-1-0.dll", "_wfopen");
-    uint64_t f = c->rax;
+    w64_fn o = w64_find("api-ms-win-crt-stdio-l1-1-0.dll", "_wfopen");
+    uint64_t f = o ? inner(c, o) : 0;
     wr64(out, f);
     RET(f ? 0 : 2);
 }
@@ -262,7 +300,7 @@ static void isblank_(CPU *c) { RET(AI(0) == ' ' || AI(0) == 9); }
 static void ispunct_(CPU *c) { int x = AI(0); RET(x > 32 && x < 127 && !isalnum(x)); }
 static void towlower_(CPU *c) { RET((uint16_t)towlower((wint_t)(uint16_t)A(0))); }
 static void strcoll_(CPU *c) { RET((uint32_t)strcmp(AS(0), AS(1))); }
-static void difftime_(CPU *c) { c->xmm[0].f64[0] = (double)((int64_t)A(0) - (int64_t)A(1)); }
+static void difftime_(CPU *c) { c->xmm[0].f64[0] = (double)((int64_t)A(0) - (int64_t)A(1)); RETV(); }
 static void strtoull_(CPU *c) { char *e = NULL; uint64_t v = strtoull(AS(0), &e, AI(2)); if (A(1)) wr64(A(1), (uintptr_t)e); RET(v); }
 static void condition_mask_(CPU *c)                            /* VerSetConditionMask(mask, type bits, condition) */
 {
@@ -359,6 +397,24 @@ static void seekg_pos_(CPU *c) { seek(c, 1, 1); }
 static void seekp_pos_(CPU *c) { seek(c, 2, 1); }
 static void fgetpos_(CPU *c) { FILE *f = fp(A(0)); if (!f) RET(22); off_t o = ftello(f); if (o < 0) RET(22); wr64(A(1), (uint64_t)o); RET(0); }
 static void fsetpos_(CPU *c) { FILE *f = fp(A(0)); RET(f && !fseeko(f, (off_t)rd64(A(1)), SEEK_SET) ? 0 : 22); }
+/* _get_stream_buffer_pointers(file, char ***base, char ***next, int **count): the file's buffer. Always an empty one: every byte goes
+ * through fgetc, fputc, fread and fwrite. */
+static void stream_pointers_(CPU *c)
+{
+    static struct { uint64_t f; char *base, *next; int count; } t[256];
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    static unsigned turn;
+    int i;
+    pthread_mutex_lock(&mu);
+    for (i = 0; i < 256 && t[i].f != A(0); i++) ;
+    if (i == 256) { i = (int)(turn++ & 255); t[i].f = A(0); }
+    t[i].base = t[i].next = NULL; t[i].count = 0;
+    pthread_mutex_unlock(&mu);
+    if (A(1)) wr64(A(1), (uintptr_t)&t[i].base);
+    if (A(2)) wr64(A(2), (uintptr_t)&t[i].next);
+    if (A(3)) wr64(A(3), (uintptr_t)&t[i].count);
+    RET(0);
+}
 static void clearerr_(CPU *c) { FILE *f = fp(A(0)); if (f) clearerr(f); RETV(); }
 static void ios_fill_(CPU *c) { uint64_t i = A(0); uint8_t o = rd8(i + 0x58); wr8(i + 0x58, (uint8_t)A(1)); RET(o); }
 static void mbrtowc_(CPU *c)                       /* (to, from, n, state, cvt) */
@@ -368,6 +424,49 @@ static void mbrtowc_(CPU *c)                       /* (to, from, n, state, cvt) 
     if (A(0)) wr16(A(0), b);
     RET(b ? 1 : 0);
 }
+
+/* Numbers with the stream's own settings: base, sign, prefix, capitals, width, fill, where the fill goes */
+static uint64_t ios_of(uint64_t s);
+static void put_text(CPU *c, uint64_t self, const char *t, int n, int prefix, int wide)
+{
+    char b[400];
+    const uint64_t ios = ios_of(self);
+    const uint32_t fl = rd32(ios + 0x18);
+    const int64_t w = (int64_t)rd64(ios + 0x28);
+    const uint16_t fill = wide ? rd16(ios + 0x58) : rd8(ios + 0x58);
+    int pad = w > n ? (int)(w - n) : 0, o = 0;
+    if (pad > 300) pad = 300;
+    const int before = (fl & 0x1C0) == 0x40 ? n : (fl & 0x1C0) == 0x100 ? prefix : 0;      /* left, internal, right */
+    memcpy(b, t, (size_t)before); o = before;
+    memset(b + o, 1, (size_t)pad); o += pad;
+    memcpy(b + o, t + before, (size_t)(n - before)); o += n - before;
+    wr64(ios + 0x28, 0);
+    uint16_t wb[400];
+    for (int i = 0; i < o; i++) { if (wide) wb[i] = b[i] == 1 ? fill : (uint8_t)b[i]; else if (b[i] == 1) b[i] = (char)fill; }
+    static w64_fn put[2];
+    if (!put[wide]) put[wide] = w64_find("MSVCP140.dll", wide ? "?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z" : "?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z");
+    uint64_t sb = rd64(ios + 0x48);
+    if (sb && put[wide] && !(rd32(ios + 0x10) & 7)) { c->rcx = sb; c->rdx = wide ? (uintptr_t)wb : (uintptr_t)b; c->r8 = (uint64_t)o; inner(c, put[wide]); }
+    RET(self);
+}
+static void put_int(CPU *c, int bits, int is_signed, int wide)
+{
+    const uint64_t self = A(0), ios = ios_of(self);
+    const uint32_t fl = ios ? rd32(ios + 0x18) : 0x201;
+    uint64_t v = A(1);
+    char b[80];
+    int n = 0, p = 0;
+    if (!ios) RET(self);
+    if (bits < 64) v &= (1ull << bits) - 1;
+    const uint32_t base = fl & 0xE00;                                                      /* dec 0x200, oct 0x400, hex 0x800 */
+    if (base == 0x800) n = snprintf(b, sizeof b, fl & 4 ? (fl & 8 ? "0X%llX" : "%llX") : fl & 8 ? "0x%llx" : "%llx", (unsigned long long)v), p = fl & 8 ? 2 : 0;
+    else if (base == 0x400) n = snprintf(b, sizeof b, fl & 8 ? "%#llo" : "%llo", (unsigned long long)v);
+    else if (is_signed) { int64_t i = bits < 64 ? (int64_t)(v << (64 - bits)) >> (64 - bits) : (int64_t)v; n = snprintf(b, sizeof b, fl & 32 ? "%+lld" : "%lld", (long long)i); p = b[0] == '-' || b[0] == '+'; }
+    else n = snprintf(b, sizeof b, "%llu", (unsigned long long)v);
+    put_text(c, self, b, n, p, wide);
+}
+#define PUT(name, bits, sign) static void name##_(CPU *c) { put_int(c, bits, sign, 0); } static void w##name##_(CPU *c) { put_int(c, bits, sign, 1); }
+PUT(pi16, 16, 1) PUT(pu16, 16, 0) PUT(pi32, 32, 1) PUT(pu32, 32, 0) PUT(pi64, 64, 1) PUT(pu64, 64, 0)
 
 /* std::locale's insides: +8 references, +0x10 facets, +0x18 how many, +0x20 categories, +0x28 name { char *, char } */
 static void new_locimp_(CPU *c)                    /* a copy, whose facets may be replaced */
@@ -424,7 +523,20 @@ static void GetClassNameW_(CPU *c) { RET((uint64_t)(AI(2) > 0 ? utf8_to_w16("Unr
 #define WOS "@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA"
 #define COS "@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA"
 #define FPOS "?AV?$fpos@U_Mbstatet@@@2@"
+#define CO "?$basic_ostream@DU?$char_traits@D@std@@@std@@"
+#define WO "?$basic_ostream@_WU?$char_traits@_W@std@@@std@@"
+#define WV "?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@"
 const w64_export_t w64_ue4ss_over[] = {
+    { CC, "??6" CO "QEAAAEAV01@F@Z", pi16_ }, { CC, "??6" WO "QEAAAEAV01@F@Z", wpi16_ },
+    { CC, "??6" CO "QEAAAEAV01@G@Z", pu16_ }, { CC, "??6" WO "QEAAAEAV01@G@Z", wpu16_ },
+    { CC, "??6" CO "QEAAAEAV01@H@Z", pi32_ }, { CC, "??6" WO "QEAAAEAV01@H@Z", wpi32_ },
+    { CC, "??6" CO "QEAAAEAV01@I@Z", pu32_ }, { CC, "??6" WO "QEAAAEAV01@I@Z", wpu32_ },
+    { CC, "??6" CO "QEAAAEAV01@J@Z", pi32_ }, { CC, "??6" WO "QEAAAEAV01@J@Z", wpi32_ },
+    { CC, "??6" CO "QEAAAEAV01@K@Z", pu32_ }, { CC, "??6" WO "QEAAAEAV01@K@Z", wpu32_ },
+    { CC, "??6" CO "QEAAAEAV01@_J@Z", pi64_ }, { CC, "??6" WO "QEAAAEAV01@_J@Z", wpi64_ },
+    { CC, "??6" CO "QEAAAEAV01@_K@Z", pu64_ }, { CC, "??6" WO "QEAAAEAV01@_K@Z", wpu64_ },
+    { CC, "?out@" WV "PEB_W1AEAPEB_WPEAD3AEAPEAD@Z", cvt16_out_ }, { CC, "?in@" WV "PEBD1AEAPEBDPEA_W3AEAPEA_W@Z", cvt16_in_ },
+    { CC, "?unshift@" WV "PEAD1AEAPEAD@Z", cvt_unshift_ }, { CC, "?always_noconv@codecvt_base@std@@QEBA_NXZ", cvt_noconv_ },
     { CC, "?tellg" WIS FPOS "XZ", tellg_ }, { CC, "?tellg" CIS FPOS "XZ", tellg_ }, { CC, "?tellp" WOS FPOS "XZ", tellp_ }, { CC, "?tellp" COS FPOS "XZ", tellp_ },
     { CC, "?seekg" WIS "AEAV12@_JH@Z", seekg_off_ }, { CC, "?seekg" CIS "AEAV12@_JH@Z", seekg_off_ },
     { CC, "?seekp" WOS "AEAV12@_JH@Z", seekp_off_ }, { CC, "?seekp" COS "AEAV12@_JH@Z", seekp_off_ },
@@ -432,10 +544,10 @@ const w64_export_t w64_ue4ss_over[] = {
     { CC, "?seekp" WOS "AEAV12@V?$fpos@U_Mbstatet@@@2@@Z", seekp_pos_ }, { CC, "?seekp" COS "AEAV12@V?$fpos@U_Mbstatet@@@2@@Z", seekp_pos_ },
     { CC, "?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA" FPOS "_JHH@Z", no_pos_ }, { CC, "?seekoff@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA" FPOS "_JHH@Z", no_pos_ },
     { CC, "?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA" FPOS "V32@H@Z", no_pos_ }, { CC, "?seekpos@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA" FPOS "V32@H@Z", no_pos_ },
-    { CC, "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z", ios_fill_ }, { CC, "_Mbrtowc", mbrtowc_ },
+    { CC, "?fill@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAADD@Z", ios_fill_ }, { CC, "_Mbrtowc", mbrtowc_ }, { CC, "?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z", setw_ },
     { CC, "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z", new_locimp_ }, { CC, "?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z", addfac_ },
     { CC, "??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z", facet_ctor_ },
-    { IO, "fgetpos", fgetpos_ }, { IO, "fsetpos", fsetpos_ }, { IO, "clearerr", clearerr_ },
+    { IO, "_get_stream_buffer_pointers", stream_pointers_ }, { IO, "fgetpos", fgetpos_ }, { IO, "fsetpos", fsetpos_ }, { IO, "clearerr", clearerr_ },
     { "KERNEL32.dll", "K32GetModuleInformation", GetModuleInformation_ }, { "PSAPI.DLL", "GetModuleInformation", GetModuleInformation_ },
     { "KERNEL32.dll", "K32EnumProcessModules", EnumProcessModules_ }, { "KERNEL32.dll", "K32GetModuleBaseNameA", GetModuleBaseNameA_ },
     { "KERNEL32.dll", "VirtualQueryEx", VirtualQueryEx_ }, { "KERNEL32.dll", "FindFirstChangeNotificationW", no_handle_ },
