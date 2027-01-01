@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.36
+
+- Mod menu: white hair for Ben, and new colours for his clothes and his eyes.
+
 ## v0.3.35
 
 - Omnitrix colours on the wrist too, and new hair colours.

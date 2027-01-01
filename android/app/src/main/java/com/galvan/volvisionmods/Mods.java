@@ -46,7 +46,9 @@ final class Mods {
         new Mod(2, "omni", "Omnitrix colour", 32, 0, COLOURS),
         new Mod(2, "omni2", "Second colour", 32, 0, COLOURS),
         new Mod(2, "omnifx", "Omnitrix light", 32, 0, "Still", "Fading", "Rainbow"),
-        new Mod(2, "hair", "Ben's hair", 0, 0, "Auto", "Blue", "Green", "Pink", "Purple", "Rainbow"),
+        new Mod(2, "hair", "Ben's hair", 0, 0, "Auto", "Blue", "Green", "Pink", "Purple", "Rainbow", "White"),
+        new Mod(2, "clothes", "Ben's clothes", 32, 0, COLOURS),
+        new Mod(2, "eyes", "Ben's eyes", 32, 0, COLOURS),
     };
     /** what MAX FPS, BALANCED and BEST LOOK choose: graphics, people and cars; the others stay as they are */
     static final String[] QUICK = { "MAX FPS", "BALANCED", "BEST LOOK" };
@@ -107,7 +109,7 @@ final class Mods {
     static void surprise(Context c) {
         java.util.Random r = new java.util.Random();
         SharedPreferences.Editor e = prefs(c).edit();
-        for (String k : new String[] { "clock", "sky", "body", "look", "omni", "omni2", "omnifx", "hair" }) e.putInt(k, r.nextInt(of(k).values.length)).remove("bad_" + k);
+        for (String k : new String[] { "clock", "sky", "body", "look", "omni", "omni2", "omnifx", "hair", "clothes", "eyes" }) e.putInt(k, r.nextInt(of(k).values.length)).remove("bad_" + k);
         e.commit();
     }
     /** the buttons that launcher and game share. @return what to say, or null */
@@ -217,7 +219,7 @@ final class Mods {
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
          .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? -1 : (value(c, "clock") - 1) * 100)
          .append("\n@weather ").append(value(c, "sky")).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
-         .append("\n@omni ").append(value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(value(c, "hair"))
+         .append("\n@omni ").append(value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(value(c, "hair")).append("\n@clothes ").append(value(c, "clothes")).append("\n@eyes ").append(value(c, "eyes"))
          .append("\n@calm ").append(value(c, "cool") == 2 || (hot && value(c, "cool") == 1) ? 1 : 0);     // 20 pictures shown at 40: a third less work
         int look = value(c, "look");                               // comic, strength of the colours, warm or cold
         b.append("\n@comic ").append(look == 1 ? 1 : 0).append("\n@colour ").append(new String[] { "1", "1.15", "0", "1.05", "0.95", "1.45", "0.35" }[look])
