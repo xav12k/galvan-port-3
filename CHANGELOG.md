@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.40
+
+- Mod menu: Albedo mode turns the Omnitrix screens red too: the alien wheel, its icons and the health bar.
+
 ## v0.3.39
 
 - Mod menu: Albedo mode, with white hair, a red jacket, red eyes, a red and black Omnitrix, and red for the aliens' green.

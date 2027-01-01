@@ -1732,6 +1732,149 @@ static void set_size(void)                                /* of who the player i
     if (run(o, set, p)) { free(p); w64_log("[mods] %s: %d%% of its size", NM(cls + 0x18, b), M.size); } else g_bad |= 4;
 }
 /* The game's own signs on the screen: seen through while the player wants none. In a menu (the pointer is there) they always show. */
+/* ------------------------------------------------------------------ Albedo mode's red Omnitrix screens
+ * The alien wheel, its icons and hologram, the arrows, the panel and the health bar at the top: green in the game, red in Albedo mode.
+ * Every screen is walked, widget by widget (a screen's tree, a panel's slots), and what is green becomes red through the widget's own
+ * setter: an image's colour or tint, a text's colour, a bar's fill, a border's colour, and the green colours of an image's material.
+ * A picture that is green in itself cannot change so; the log names those (the detector), once. All goes back when it is turned off. */
+static int ui_green(const float *c) { return c[1] > .15f && c[1] > c[0] * 1.4f && c[1] > c[2] * 1.4f && c[1] <= 50 && c[0] >= 0 && c[2] >= 0 && c[3] > 0 && c[3] <= 1.01f; }
+static int ui_set(uint64_t w, const char *fn_name, const void *v, size_t n)      /* a setter with one colour, or a colour and the rule (FSlateColor) */
+{
+    const uint64_t fn = function(g64(w + 0x10), fn_name), q = fn ? parm(fn, NULL, "StructProperty", 0) : 0;
+    uint8_t *p = q ? room_for(fn) : NULL;
+    if (!p) return 0;
+    memcpy(p + g32(q + 0x44), v, n);                      /* (FSlateColor: the colour, then rule 0, the colour given) */
+    const int ok = run(w, fn, p); free(p);
+    return ok;
+}
+static void set_ui_red(void)
+{
+    enum { KEPT = 600, CLS = 96, MAX = 2500 };
+    static struct { uint64_t w; uint8_t kind, name[8]; float was[4]; } kept[KEPT];
+    static struct { uint64_t cls; int32_t tree, root, slots, content, col, colsize, brush, brushsize, fill, bcol; uint8_t image, text, bar, border; } cc[CLS];
+    static int nk, ncc, on, told; static uint64_t said[64]; static int nsaid;
+    static uint64_t stack[MAX];
+    static const float RED[4] = { 1, .03f, .03f, 1 };
+    static const char *const SETTER[] = { "", "SetColorAndOpacity", "SetColorAndOpacity", "SetFillColorAndOpacity", "SetBrushColor", "SetBrushTintColor" };
+    char b[128], d[128], e2[128];
+    if (!M.special) {                                     /* off: green again */
+        if (!on) return;
+        int back = 0;
+        for (int i = 0; i < nk; i++) {
+            if (!alive(kept[i].w)) continue;
+            if (kept[i].kind == 6) {
+                const uint64_t fn = function(g64(kept[i].w + 0x10), "SetVectorParameterValue"), a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, v = fn ? parm(fn, NULL, "StructProperty", 0) : 0;
+                uint8_t *p = a && v ? room_for(fn) : NULL;
+                if (!p) continue;
+                memcpy(p + g32(a + 0x44), kept[i].name, 8); memcpy(p + g32(v + 0x44), kept[i].was, 16);
+                back += run(kept[i].w, fn, p); free(p);
+            } else back += ui_set(kept[i].w, SETTER[kept[i].kind], kept[i].was, 16);
+        }
+        w64_log("[ui] Albedo mode off: %d colours green again", back);
+        nk = on = 0;
+        return;
+    }
+    on = 1;
+    int n = 0, seen = 0, changed = 0;
+    for (int i = 0; i < g_uis && n < MAX; i++) stack[n++] = g_ui[i];
+    while (n && seen < MAX) {
+        const uint64_t w = stack[--n];
+        if (!alive(w)) continue;
+        seen++;
+        const uint64_t cls = g64(w + 0x10);
+        int k = 0;
+        while (k < ncc && cc[k].cls != cls) k++;
+        if (k == ncc) {                                   /* what this kind of widget has, once */
+            if (ncc == CLS) k = ncc - 1; else ncc++;
+            uint64_t v;
+            cc[k].cls = cls;
+#define OFF(name) ((v = variable(cls, name)) ? (int32_t)g32(v + 0x44) : -1)
+            cc[k].tree = OFF("WidgetTree"); cc[k].root = OFF("RootWidget"); cc[k].slots = OFF("Slots"); cc[k].content = OFF("Content");
+            cc[k].col = OFF("ColorAndOpacity"); cc[k].colsize = v ? (int32_t)g32(v + 0x34) : 0;
+            cc[k].brush = OFF("Brush"); cc[k].brushsize = v ? (int32_t)g32(v + 0x34) : 0;
+            cc[k].fill = OFF("FillColorAndOpacity"); cc[k].bcol = OFF("BrushColor");
+#undef OFF
+            cc[k].image = derives(w, "Image"); cc[k].text = derives(w, "TextBlock") || derives(w, "RichTextBlock"); cc[k].bar = derives(w, "ProgressBar"); cc[k].border = derives(w, "Border");
+        }
+        /* its children */
+        if (cc[k].tree >= 0 && n < MAX) stack[n++] = g64(w + (uint64_t)cc[k].tree);
+        if (cc[k].root >= 0 && n < MAX) stack[n++] = g64(w + (uint64_t)cc[k].root);
+        if (cc[k].content >= 0 && n < MAX) stack[n++] = g64(w + (uint64_t)cc[k].content);
+        if (cc[k].slots >= 0) {
+            const uint64_t arr = g64(w + (uint64_t)cc[k].slots); const int cnt = (int)g32(w + (uint64_t)cc[k].slots + 8);
+            for (int x = 0; arr && x < cnt && x < 256 && n < MAX; x++) stack[n++] = g64(arr + 8ull * (unsigned)x);
+        }
+        /* its colours */
+        struct { int kind; int32_t off; } what[4]; int nw = 0;
+        if (cc[k].image && cc[k].col >= 0 && cc[k].colsize == 16) what[nw++] = (typeof(what[0])){ 1, cc[k].col };
+        if (cc[k].text && cc[k].col >= 0) what[nw++] = (typeof(what[0])){ 2, cc[k].col };
+        if (cc[k].bar && cc[k].fill >= 0) what[nw++] = (typeof(what[0])){ 3, cc[k].fill };
+        if (cc[k].border && cc[k].bcol >= 0) what[nw++] = (typeof(what[0])){ 4, cc[k].bcol };
+        for (int x = 0; x < nw; x++) {
+            float c[4];
+            if (!get(w + (uint64_t)what[x].off, c, 16) || !ui_green(c)) continue;
+            float want[4] = { RED[0], RED[1], RED[2], c[3] };
+            if (nk < KEPT) { kept[nk].w = w; kept[nk].kind = (uint8_t)what[x].kind; memcpy(kept[nk].was, c, 16); nk++; }
+            if (ui_set(w, SETTER[what[x].kind], want, 16)) changed++;
+            if (told < 120) { told++; w64_log("[ui] %s %s: %s green %.2f %.2f %.2f -> red", NM(cls + 0x18, b), NM(w + 0x18, d), what[x].kind == 2 ? "text" : what[x].kind == 3 ? "bar" : what[x].kind == 4 ? "border" : "colour", (double)c[0], (double)c[1], (double)c[2]); }
+        }
+        if (cc[k].image && cc[k].brush >= 0 && cc[k].brushsize >= 32 && cc[k].brushsize <= 0x200) {
+            uint8_t br[0x200];
+            if (!get(w + (uint64_t)cc[k].brush, br, (size_t)cc[k].brushsize)) continue;
+            for (int o = 0; o + 16 <= 0x60 && o + 16 <= cc[k].brushsize; o += 4) {        /* its tint */
+                float c[4]; memcpy(c, br + o, 16);
+                if (!ui_green(c)) continue;
+                float want[4] = { RED[0], RED[1], RED[2], c[3] };
+                if (nk < KEPT) { kept[nk].w = w; kept[nk].kind = 5; memcpy(kept[nk].was, c, 16); nk++; }
+                if (ui_set(w, "SetBrushTintColor", want, 16)) changed++;
+                if (told < 120) { told++; w64_log("[ui] %s %s: tint green -> red", NM(cls + 0x18, b), NM(w + 0x18, d)); }
+                break;
+            }
+            uint64_t res = 0;                             /* its picture, or its material */
+            for (int o = 0; o + 8 <= cc[k].brushsize; o += 8) { uint64_t p; memcpy(&p, br + o, 8); if (p > 0x10000 && alive(p) && (derives(p, "MaterialInterface") || derives(p, "Texture"))) { res = p; break; } }
+            if (!res) continue;
+            if (derives(res, "MaterialInterface")) {
+                uint64_t mid = res;
+                if (!derives(res, "MaterialInstanceDynamic")) {
+                    const uint64_t fn = function(cls, "GetDynamicMaterial"), r = fn ? parm(fn, NULL, "ObjectProperty", 1) : 0;
+                    uint8_t *p = r ? room_for(fn) : NULL;
+                    mid = 0;
+                    if (p && run(w, fn, p)) memcpy(&mid, p + g32(r + 0x44), 8);
+                    free(p);
+                    if (!alive(mid)) continue;
+                }
+                const uint64_t fn = function(g64(mid + 0x10), "SetVectorParameterValue"), a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, v = fn ? parm(fn, NULL, "StructProperty", 0) : 0;
+                if (!a || !v) continue;
+                for (uint64_t m = mid; alive(m); ) {
+                    const uint64_t vv = variable(g64(m + 0x10), "VectorParameterValues"), arr = vv ? g64(m + g32(vv + 0x44)) : 0;
+                    const int cnt = vv ? (int)g32(m + g32(vv + 0x44) + 8) : 0;
+                    for (int x = 0; arr && x < cnt && x < 64; x++) {
+                        uint8_t e[48];
+                        if (!get(arr + 48ull * (unsigned)x, e, 48)) break;
+                        float c[4]; memcpy(c, e + 16, 16);
+                        if (!ui_green(c)) continue;
+                        int have = 0;
+                        for (int y = 0; y < nk; y++) have |= kept[y].w == mid && kept[y].kind == 6 && !memcmp(kept[y].name, e, 8);
+                        if (!have && nk < KEPT) { kept[nk].w = mid; kept[nk].kind = 6; memcpy(kept[nk].name, e, 8); memcpy(kept[nk].was, c, 16); nk++; }
+                        uint8_t *p = room_for(fn);
+                        if (!p) continue;
+                        float want[4] = { RED[0], RED[1], RED[2], c[3] };
+                        memcpy(p + g32(a + 0x44), e, 8); memcpy(p + g32(v + 0x44), want, 16);
+                        changed += run(mid, fn, p); free(p);
+                        if (told < 120) { told++; w64_log("[ui] %s %s: material colour \"%s\" green -> red", NM(cls + 0x18, b), NM(w + 0x18, d), NM(arr + 48ull * (unsigned)x, e2)); }
+                    }
+                    const uint64_t up = variable(g64(m + 0x10), "Parent");
+                    m = up ? g64(m + g32(up + 0x44)) : 0;
+                }
+            } else {                                      /* a picture: green in itself? the detector names it, once */
+                int had = 0;
+                for (int y = 0; y < nsaid; y++) had |= said[y] == res;
+                if (!had && nsaid < 64) { said[nsaid++] = res; w64_log("[ui] %s %s: picture %s (its own colours)", NM(cls + 0x18, b), NM(w + 0x18, d), NM(res + 0x18, e2)); }
+            }
+        }
+    }
+    if (changed) w64_log("[ui] Albedo mode: %d colours red (%d widgets looked at)", changed, seen);
+}
 static void set_hud(int show)
 {
     static struct { uint64_t o; float was; } off[96]; static int n;
@@ -1773,7 +1916,7 @@ static void mods(void)
             pthread_mutex_lock(&g_mod_mu); g_cv[i].is = v; pthread_mutex_unlock(&g_mod_mu);
         }
     }
-    hour_of_day(); set_weather(); set_size(); set_hud(M.hud); set_space();
+    hour_of_day(); set_weather(); set_size(); set_hud(M.hud); set_space(); set_ui_red();
 }
 static void *menu_main(void *u)
 {
