@@ -2,16 +2,7 @@
 
 ## v0.3.38
 
-- Mod menu: Special Ben is now Albedo mode, and looks like the red and black Ben: red and black Omnitrix, black stripes, the 10 logo as it was, and red for the aliens' green.
-- Mod menu: turning Special Ben off brings back Ben's own look, and his trousers keep their own colour.
-
-## v0.3.37
-
-- Mod menu: Special Ben now has a red Omnitrix, dark blue trousers and black stripes on his shirt.
-
-## v0.3.36
-
-- Mod menu: Special Ben, with white hair, a red shirt with a red logo and red eyes, and red eyes for the aliens too.
+- Mod menu: Albedo mode, with white hair, a red jacket, red eyes, a red and black Omnitrix, and red for the aliens' green.
 - Mod menu: white hair for Ben, and new colours for his shirt and his eyes.
 
 ## v0.3.35
