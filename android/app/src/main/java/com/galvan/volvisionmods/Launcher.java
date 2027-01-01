@@ -279,6 +279,9 @@ public class Launcher extends Activity {
     }
     /** When the game is loose, the card that moves it. True when the card is shown (the game does not start now). */
     private boolean askMove() {
+        /* off since the 0.3.29 test: the Samsung's game still closed after the move (its packed files were the reason), so players
+         * are not asked to move folders. The game is found by its exe wherever it is. */
+        if (!ASK_MOVE) return false;
         File g = gameDir(this);
         if (!loose(g)) return false;
         card(Words.t("GAME FILES"), Words.t("MOVE THE GAME"), "GALVAN", Words.t("MOVE THE GAME INTO ITS OWN FOLDER?"),
@@ -288,6 +291,7 @@ public class Launcher extends Activity {
         return true;
     }
     static final String MOVE_TO = "GALVAN Game";
+    static final boolean ASK_MOVE = false;
     /* Both folders renamed on the same storage: instant, nothing copied. */
     private void moveGame() {
         File g = gameDir(this);
