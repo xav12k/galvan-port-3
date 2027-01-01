@@ -246,11 +246,12 @@ public class WdActivity extends SDLActivity {
     static native void nativeSetPad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
     static native void nativeTap(float x, float y);
     static native void nativeMouse(int what, float x, float y);    // 0 goes there, 1 goes there and presses, 2 goes there and lets go, 3 lets go where it is
+    static native void nativeScreen(int hz);                       // how often the screen shows a picture, for the log
     static native void nativeBattery(int tenths);                  // its temperature, tenths of a degree
     private final android.content.BroadcastReceiver battery = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c, android.content.Intent i) {
             int t = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
-            if (t > 0) try { nativeBattery(t); } catch (UnsatisfiedLinkError e) { Log.w("WDRecomp", "battery: " + e); }
+            if (t > 0) try { nativeBattery(t); nativeScreen(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())); } catch (UnsatisfiedLinkError e) { Log.w("WDRecomp", "battery: " + e); }
         }
     };
     static native boolean nativePointer();                         // the game shows its mouse pointer: a menu
@@ -540,6 +541,12 @@ public class WdActivity extends SDLActivity {
         for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) hz = Math.max(hz, m.getRefreshRate());
         nativeSetenv("W64_DISPLAY_HZ", String.valueOf(Math.round(hz)));
         lp.preferredRefreshRate = steady ? (hz >= 110f ? 120f : 60f) : (fpsCap <= 30) ? 60f : (float) fpsCap;
+        /* A wish for a rate alone is passed over by some phones: the screen's own mode as well, at the size it has now (mw3-recomp,
+         * yassinsolim, GPL-3: an idea). 120 pictures a second of which every second one is the same only cost power. */
+        android.view.Display.Mode nowMode = getWindowManager().getDefaultDisplay().getMode();
+        for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes())
+            if (m.getPhysicalWidth() == nowMode.getPhysicalWidth() && m.getPhysicalHeight() == nowMode.getPhysicalHeight()
+                && Math.abs(m.getRefreshRate() - lp.preferredRefreshRate) < 1.5f) lp.preferredDisplayModeId = m.getModeId();
         getWindow().setAttributes(lp);
 
         /* Vulkan driver selection (Auto / Bundled Turnip / System / Custom .zip/.so) */

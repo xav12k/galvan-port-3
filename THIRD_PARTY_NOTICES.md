@@ -94,3 +94,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Game
 GALVAN is made by Haez. Ben 10 is a trademark of its owners. This is an independent, unofficial project.
+
+## mw3-recomp
+
+https://github.com/yassinsolim/mw3-recomp, yassinsolim, GPL-3.0. An idea, no code: the screen is asked for its own 60 Hz mode when the game shows 60 pictures a second (`WdActivity.java`).

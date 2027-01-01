@@ -319,6 +319,12 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeTap(JNIEnv
 }
 
 extern volatile int usf_battery;                          /* android_perf.c */
+extern volatile int usf_screen;                          /* android_perf.c */
+JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeScreen(JNIEnv *env, jclass cls, jint hz)
+{
+    (void)env; (void)cls;
+    usf_screen = hz;
+}
 JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeBattery(JNIEnv *env, jclass cls, jint tenths)
 {
     (void)env; (void)cls;

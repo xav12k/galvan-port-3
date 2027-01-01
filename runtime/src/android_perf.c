@@ -62,6 +62,7 @@ static GetManager get_manager;
 static CreateSession create_session;
 static ReportDuration report, new_target;
 static const int64_t TARGET_NS = 16666667;
+volatile int usf_screen;                                  /* pictures a second that the screen shows, 0: not known */
 volatile int usf_battery;                                 /* tenths of a degree, 0: not known */
 extern volatile int usf_fps_now;                          /* steady.c */
 uint64_t usf_main_cpu_ns(void);
@@ -345,7 +346,7 @@ static void tell_heat(void) {
     usf_hot = warm || st >= 2 || used >= 0.85f || (may > 0 && can > 0 && may * 4 < can * 3);
     if (st == last && n % 15 != 1) return;
     last = st;
-    w64_log("[heat] battery %.1f C, status %d, %.2f of the limit%s | fast cores %ld and %ld MHz", bat / 10.0, st, (double)used, usf_hot ? ", hot" : "",
+    w64_log("[heat] battery %.1f C, status %d, %.2f of the limit%s | screen %d Hz | fast cores %ld and %ld MHz", bat / 10.0, st, (double)used, usf_hot ? ", hot" : "", usf_screen,
             cur_freq(CPU_COUNT(&prime) ? first_cpu(&prime) : 0) / 1000, cur_freq(first_cpu(&rest)) / 1000);
 }
 static void sweep(void) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.31
+
+- Less battery use: the screen runs at 60 Hz when the game shows 60 pictures a second.
+
 ## v0.3.30
 
 - Heat: when the phone gets warm, the game draws fewer pixels until it has cooled down. The sharpening stays on.
