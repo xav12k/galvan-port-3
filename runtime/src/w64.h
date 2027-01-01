@@ -120,7 +120,8 @@ extern int w64_trace;                /* W64_TRACE: 1 = imports, 2 = + SDL/GL */
 void w64_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void w64_fatal(CPU *c, const char *fmt, ...) __attribute__((format(printf, 2, 3), noreturn));
 void w64_backtrace(CPU *c);
-void w64_note_file(const char *what, const char *path, int ok);   /* core.c: the last files looked for, shown at a quit */
+void w64_note_file(const char *what, const char *path, int ok);
+void w64_note_text(const char *s);                                 /* core.c: the last formatted texts, shown at a quit */   /* core.c: the last files looked for, shown at a quit */
 void w64_boot_begin(const w64_module_t *module);
 void w64_boot_protect(uint64_t addr, uint64_t size, uint32_t prot);
 void w64_boot_end(const char *result);

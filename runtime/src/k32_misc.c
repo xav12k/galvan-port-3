@@ -984,6 +984,7 @@ static void GetTimeFormatW_(CPU *c)
 static void format_message(CPU *c, int wide)
 {
     uint32_t fl = AU(0), id = AU(2);
+    { char nt[64]; snprintf(nt, sizeof nt, "(FormatMessage of Windows error %u)", id); w64_note_text(nt); }
     char msg[64];
     snprintf(msg, sizeof msg, "Error %u\r\n", id);
     uint64_t buf = A(4);

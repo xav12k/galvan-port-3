@@ -66,6 +66,17 @@ void w64_note_file(const char *what, const char *path, int ok)
     g_rfile[i].ok = ok;
     pthread_mutex_unlock(&g_rfile_mu);
 }
+/* The last texts this thread wrote with the printf family: the message of an error box the game makes itself. */
+#define RECENT_TEXTS 4
+static __thread char t_text[RECENT_TEXTS][240];
+static __thread unsigned t_text_n;
+void w64_note_text(const char *s)
+{
+    if (!s || !*s) return;
+    char *d = t_text[t_text_n++ % RECENT_TEXTS];
+    snprintf(d, sizeof t_text[0], "%s", s);
+    for (char *p = d; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+}
 static uint64_t g_start_ns;
 __attribute__((constructor)) static void recent_start(void) { g_start_ns = w64_now_ns(); }
 static void dump_recent(void)
@@ -80,6 +91,8 @@ static void dump_recent(void)
         if (at >= sizeof line) break;
     }
     w64_log("  this thread's last Windows calls: %s", line);
+    unsigned tn = t_text_n < RECENT_TEXTS ? t_text_n : RECENT_TEXTS;
+    for (unsigned k = 0; k < tn; k++) w64_log("  text: %s", t_text[(t_text_n - tn + k) % RECENT_TEXTS]);
     pthread_mutex_lock(&g_rfile_mu);
     unsigned m = g_rfile_n < RECENT_FILES ? g_rfile_n : RECENT_FILES;
     for (unsigned k = 0; k < m; k++) {

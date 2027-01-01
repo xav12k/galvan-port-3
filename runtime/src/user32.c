@@ -490,6 +490,16 @@ static void PostThreadMessageW_(CPU *c)
     q_post_tid(tid, 0, msg, A(2), A(3));
     RET(1);
 }
+/* (hInstance, template, parent, proc, param): no dialogs here; say which one the game wanted, with the text it wrote last */
+static void CreateDialogParamW_(CPU *c)
+{
+    uint64_t t = A(1);
+    char name[160];
+    if (t < 0x10000) snprintf(name, sizeof name, "#%llu", (unsigned long long)t);
+    else { char *u = w16_to_utf8(AW(1), -1); snprintf(name, sizeof name, "%s", u); free(u); }
+    w64_log("[user32] CreateDialogParamW(template %s, param %#llx): no dialogs here, refused", name, (unsigned long long)A(4));
+    RET(0);
+}
 static void PostQuitMessage_(CPU *c)
 {
     w64_log("[user32] PostQuitMessage(%d)", AI(0));
@@ -1126,7 +1136,7 @@ static const w64_export_t user32_exports[] = {
     { "USER32.dll", "IntersectRect", IntersectRect_ }, { "USER32.dll", "MapWindowPoints", MapWindowPoints_ },
     { "USER32.dll", "SetParent", SetParent_ }, { "USER32.dll", "SetWindowPlacement", SetWindowPlacement_ },
     { "USER32.dll", "BringWindowToTop", ret1 }, { "USER32.dll", "GetLayeredWindowAttributes", ret0 },
-    { "USER32.dll", "IsDialogMessageW", ret0 }, { "USER32.dll", "CreateDialogParamW", ret0 },
+    { "USER32.dll", "IsDialogMessageW", ret0 }, { "USER32.dll", "CreateDialogParamW", CreateDialogParamW_ },
     { "USER32.dll", "GetDlgItem", ret0 }, { "USER32.dll", "GetDlgItemTextW", ret0 }, { "USER32.dll", "DrawTextW", ret0 },
     { "USER32.dll", "SetWindowsHookExW", ret0 }, { "USER32.dll", "UnhookWindowsHookEx", ret1 }, { "USER32.dll", "CallNextHookEx", ret0 },
     { "USER32.dll", "FindWindowA", ret0 }, { "USER32.dll", "FindWindowExA", ret0 },

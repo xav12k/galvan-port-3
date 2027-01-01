@@ -268,6 +268,53 @@ public class Launcher extends Activity {
     }
     private File packFound;
 
+    /* The game loose in a shared folder (Download, Documents, the storage itself): there it closes by itself at start, after the
+     * graphics start (0.3.27 and 0.3.29 logs; moved into a folder of its own, the same phone played). */
+    static boolean loose(File root) {
+        if (root == null) return false;
+        String n = root.getName().toLowerCase(Locale.ROOT);
+        File up = root.getParentFile();
+        return n.equals("download") || n.equals("downloads") || n.equals("documents") || n.equals("0")
+            || (up != null && up.getName().equals("emulated"));
+    }
+    /** When the game is loose, the card that moves it. True when the card is shown (the game does not start now). */
+    private boolean askMove() {
+        File g = gameDir(this);
+        if (!loose(g)) return false;
+        card(Words.t("GAME FILES"), Words.t("MOVE THE GAME"), "GALVAN", Words.t("MOVE THE GAME INTO ITS OWN FOLDER?"),
+            new String[] { Words.t("The game is loose in %s. It closes by itself there.", g.getName()),
+                           Words.t("The Engine and Galvan folders go into %s. Nothing else is touched.", g.getName() + "/" + MOVE_TO) },
+            new String[][] { { Words.t("MOVE IT"), "move" }, { Words.t("PLAY ANYWAY"), "playanyway" }, { Words.t("LATER"), "" } }, false);
+        return true;
+    }
+    static final String MOVE_TO = "GALVAN Game";
+    /* Both folders renamed on the same storage: instant, nothing copied. */
+    private void moveGame() {
+        File g = gameDir(this);
+        if (!loose(g)) return;
+        File to = new File(g, MOVE_TO);
+        File engine = null, galvan = null;
+        File[] list = g.listFiles();
+        if (list != null) for (File f : list) {
+            if (f.isDirectory() && f.getName().equalsIgnoreCase("Engine")) engine = f;
+            if (f.isDirectory() && f.getName().equalsIgnoreCase("Galvan")) galvan = f;
+        }
+        boolean ok = galvan != null && (to.isDirectory() || to.mkdirs());
+        if (ok && engine != null) ok = engine.renameTo(new File(to, engine.getName()));
+        if (ok) ok = galvan.renameTo(new File(to, galvan.getName()));
+        Log.i("WDRecomp", "move game " + g + " -> " + to + ": " + ok);
+        if (ok && GameImporter.installed(to)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_FOUND, to.getAbsolutePath()).putString(PREF_TOLD, to.getAbsolutePath()).apply();
+            refresh();
+            card(Words.t("GAME FILES"), Words.t("MOVED ✓"), "GALVAN", Words.t("YOU CAN PLAY NOW"), new String[] { to.getAbsolutePath() },
+                new String[][] { { Words.t("PLAY"), "play" }, { Words.t("OK"), "" } }, false);
+        } else {
+            card(Words.t("GAME FILES"), Words.t("NOT MOVED"), "GALVAN", Words.t("PLEASE MOVE IT YOURSELF"),
+                new String[] { Words.t("Make a folder called %s in %s, and move Engine and Galvan into it.", MOVE_TO, g.getName()) },
+                new String[][] { { Words.t("TRY AGAIN"), "find" }, { Words.t("OK"), "" } }, false);
+        }
+    }
+
     /** Accessible save directory in Android/media/<pkg>/saves with .nomedia (falls back to userDir/steam_saves). */
     @SuppressWarnings("deprecation")
     static File saveDir(Activity a) {
@@ -870,7 +917,7 @@ public class Launcher extends Activity {
         @JavascriptInterface public void language(String l) {
             ui.post(() -> { if (importer != null) { js("onStatus(t('Please wait…'))"); return; } Words.choose(Launcher.this, l); recreate(); });
         }
-        @JavascriptInterface public void play() { ui.post(() -> { if (GameImporter.installed(gameDir(Launcher.this))) startGame(); }); }
+        @JavascriptInterface public void play() { ui.post(() -> { if (GameImporter.installed(gameDir(Launcher.this)) && !askMove()) startGame(); }); }
         @JavascriptInterface public void findGame() { ui.post(() -> { getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_TOLD).apply(); find(); }); }
         @JavascriptInterface public void card(String does) {
             ui.post(() -> {
@@ -878,7 +925,9 @@ public class Launcher extends Activity {
                     case "allow": askAccess(); break;
                     case "find": find(); break;
                     case "folder": pickFolder(); break;
-                    case "play": if (GameImporter.installed(gameDir(Launcher.this))) startGame(); break;
+                    case "play": if (GameImporter.installed(gameDir(Launcher.this)) && !askMove()) startGame(); break;
+                    case "move": moveGame(); break;
+                    case "playanyway": if (GameImporter.installed(gameDir(Launcher.this))) startGame(); break;
                     case "unpack": if (packFound != null && importer == null) unpack(packFound, null); break;
                     default: break;
                 }

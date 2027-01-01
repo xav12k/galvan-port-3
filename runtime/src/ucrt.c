@@ -505,6 +505,7 @@ static void ucrt_vswprintf_(CPU *c)
     char tmp[8192];
     w64_va v = { NULL, 0, A(5) };
     int n = w64_vformat(tmp, sizeof tmp, fmt, &v);
+    w64_note_text(tmp);
     if (!buf || !cap) {
         int wn = 0;
         for (int i = 0; tmp[i]; i++) if ((tmp[i] & 0xC0) != 0x80) wn++;
@@ -522,6 +523,7 @@ static void ucrt_vsnwprintf_s_(CPU *c)
     char tmp[8192];
     w64_va v = { NULL, 0, A(6) };
     w64_vformat(tmp, sizeof tmp, fmt, &v);
+    w64_note_text(tmp);
     if (!buf || !lim) RET(0);
     int wrote = utf8_to_w16(tmp, buf, (int)lim);
     RET((uint32_t)(wrote > 0 ? wrote - 1 : 0));
