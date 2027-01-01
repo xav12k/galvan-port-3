@@ -717,8 +717,8 @@ static int find_pictures(void)
  * people, 8 to each path; and small scripts that look around in every picture. So:
  *  - a timer of the traffic runs once in a picture at most;
  *  - the small scripts look around a few times a second;
- *  - Low: every second car is parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
- *    misses them. A path has 5 people instead of 8, the others are put away the same way.
+ *  - Low: one of three cars ("Low-end phone": five of six) is parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
+ *    misses them. "Low-end phone" has 3 people on a path instead of 8, the others are put away the same way.
  * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
 enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_DECAL, K_KINDS };
 static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
@@ -955,8 +955,8 @@ static void city(int low)
     static call_t c[CALLS];
     static uint64_t known[KNOWN], away[600];
     static int nk, cars, worlds, sums[4], weak = -1;
-    if (weak < 0) { const char *w = getenv("W64_WEAK"); weak = w && *w == '1'; }       /* "Low-end phone": one car of 6, one person */
-    const int people = weak ? 1 : 5;
+    if (weak < 0) { const char *w = getenv("W64_WEAK"); weak = w && *w == '1'; }       /* "Low-end phone": one car of 6, three people a path */
+    const int people = weak ? 3 : 8;
     static const float half = 0.5f, quarter = 0.25f, tenth = 0.1f;
     static const uint8_t yes = 1, no = 0;
     uint64_t lib = 0;
@@ -971,13 +971,13 @@ static void city(int low)
         if (t[i].kind == K_DECAL) continue;
         if (t[i].kind == K_DATA) {
             const uint64_t v = low ? variable(g64(o + 0x10), "MaxAICars") : 0;
-            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = weak ? 5 : 8; w64_log("[city] at most 15 cars of the other kind -> %d", weak ? 5 : 8); }
+            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = weak ? 5 : 12; w64_log("[city] at most 15 cars of the other kind -> %d", weak ? 5 : 12); }
         }
         if (t[i].kind == K_TIMER || is_in(known, nk, o) || nk >= KNOWN) continue;
         known[nk++] = o;
         fresh++;
         switch (t[i].kind) {
-        case K_CAR: if (low && cars++ % (weak ? 6 : 2) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
+        case K_CAR: if (low && (weak ? cars++ % 6 != 0 : cars++ % 3 == 2) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
         case K_SKY: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &half, 4); break;
         case K_NEAR: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
         case K_MESH: still += only_when_seen(o, &drivers); break;

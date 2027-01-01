@@ -4,7 +4,7 @@
 
 - Faster when Heatblast uses his fire.
 - Faster when a lot of the city is on the screen.
-- More people and cars in the city.
+- Many more people and cars in the city.
 - The game rests when you leave the app.
 
 ## v0.3.31
