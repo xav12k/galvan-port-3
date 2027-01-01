@@ -4,6 +4,7 @@
 
 - Mod menu: Albedo mode, with white hair, a red jacket, red eyes, a red and black Omnitrix, and red for the aliens' green.
 - Mod menu: white hair for Ben, and new colours for his shirt and his eyes.
+- Mod menu: Galaxy sky, a night sky of stars with a purple moon.
 
 ## v0.3.35
 

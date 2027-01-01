@@ -50,6 +50,7 @@ final class Mods {
         new Mod(2, "clothes", "Ben's shirt", 32, 0, COLOURS),
         new Mod(2, "eyes", "Ben's eyes", 32, 0, COLOURS),
         new Mod(2, "special", "Albedo mode", 32, 0, "Off", "On"),
+        new Mod(1, "space", "Galaxy sky", 0, 0, "Off", "On"),
     };
     /** what MAX FPS, BALANCED and BEST LOOK choose: graphics, people and cars; the others stay as they are */
     static final String[] QUICK = { "MAX FPS", "BALANCED", "BEST LOOK" };
@@ -211,6 +212,18 @@ final class Mods {
         set.put("r.ScreenPercentage", "r.ScreenPercentage=" + scale(c));
         return scale(c);
     }
+    /** The galaxy sky's pictures, where the game finds them as C:\\Temp (game_unlock.c, set_space). */
+    private static void skyPictures(Context c) {
+        java.io.File d = new java.io.File(c.getExternalFilesDir(null), "user/C/Temp");
+        d.mkdirs();
+        for (String[] f : new String[][] { { "sky/moon.png", "galvan_moon.png" }, { "sky/night.jpg", "galvan_night.jpg" } }) {
+            java.io.File to = new java.io.File(d, f[1]);
+            try (java.io.InputStream in = c.getAssets().open(f[0])) {
+                if (to.length() == in.available()) continue;
+                try (java.io.OutputStream out = new java.io.FileOutputStream(to)) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); }
+            } catch (java.io.IOException e) { android.util.Log.w("Mods", "sky picture " + f[0] + ": " + e); }
+        }
+    }
     /** For the running game (game_unlock.c, w64_mods). */
     static String lines(Context c, boolean hud) {
         LinkedHashMap<String, String> now = new LinkedHashMap<>();
@@ -219,10 +232,12 @@ final class Mods {
         StringBuilder b = new StringBuilder();
         for (Map.Entry<String, String> e : now.entrySet()) b.append(e.getValue().replace('=', ' ')).append('\n');
         int npc = value(c, "npc"), cars = value(c, "cars");
+        final boolean space = value(c, "space") == 1;              // the galaxy sky: at night and clear, unless a time or a weather is chosen
+        if (space) skyPictures(c);
         final boolean special = value(c, "special") == 1;          // Special Ben: white hair, red clothes, red eyes, the aliens' eyes red too
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
-         .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? -1 : (value(c, "clock") - 1) * 100)
-         .append("\n@weather ").append(value(c, "sky")).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
+         .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? (space ? 2300 : -1) : (value(c, "clock") - 1) * 100)
+         .append("\n@weather ").append(value(c, "sky") == 0 && space ? 1 : value(c, "sky")).append("\n@space ").append(space ? 1 : 0).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
          .append("\n@omni ").append(special ? 2 : value(c, "omni")).append("\n@omni2 ").append(special ? 9 : value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(special ? 6 : value(c, "hair")).append("\n@clothes ").append(special ? 2 : value(c, "clothes")).append("\n@eyes ").append(special ? 2 : value(c, "eyes")).append("\n@special ").append(special ? 1 : 0)
          .append("\n@calm ").append(value(c, "cool") == 2 || (hot && value(c, "cool") == 1) ? 1 : 0);     // 20 pictures shown at 40: a third less work
         int look = value(c, "look");                               // comic, strength of the colours, warm or cold

@@ -721,6 +721,7 @@ static int find_pictures(void)
  *  - Low: one of three cars ("Low-end phone": five of six) is parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
  *    misses them. "Low-end phone" has 3 people on a path instead of 8, the others are put away the same way.
  * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
+static uint64_t g_rlib;                                   /* Default__KismetRenderingLibrary (the galaxy sky's pictures) */
 enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_DECAL, K_DAY, K_WEATHER, K_WKIND, K_PLAYER, K_UI, K_KINDS };     /* (from K_DECAL on: not things of the streets) */
 static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
 typedef struct { uint64_t o; int kind; } thing_t;
@@ -779,7 +780,9 @@ static int walk(thing_t *to, int cap, const uint64_t *of, int ofs)
             const uint32_t good = got > 0 ? (uint32_t)((size_t)got / sizeof *h) : 0;
             for (uint32_t j = at; j < at + good; j++) {
                 if (h[j].flags & 0x30) {                  /* a class's own copy, a template */
-                    if (h[j].flags & 0x10) { char b[128]; if (n < cap && !strcmp(NM(item[j].o + 0x18, b), "Default__KismetSystemLibrary")) to[n++] = (thing_t){ item[j].o, K_TIMER }; }
+                    if (h[j].flags & 0x10) { char b[128]; NM(item[j].o + 0x18, b);
+                        if (n < cap && !strcmp(b, "Default__KismetSystemLibrary")) to[n++] = (thing_t){ item[j].o, K_TIMER };
+                        else if (!strcmp(b, "Default__KismetRenderingLibrary")) g_rlib = item[j].o; }
                     continue;
                 }
                 uint32_t q = (uint32_t)(h[j].cls >> 4) * 2654435761u >> 18;
@@ -915,7 +918,7 @@ static int only_when_seen(uint64_t o, int *drivers)
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
 /* ------------------------------------------------------------------ the mod menu: what the player chose (Mods.java) */
-static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes, special; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0 };
+static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes, special, space; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
 extern volatile int usf_calm __attribute__((weak));       /* steady.c */
 volatile float usf_style[4] = { 0, 1, 1, 0 };             /* the picture's look (gfx/dxvk/prepare.py): 0 or comic, brightness, strength of the colours, warm (+) or cold (-) */
 static pthread_mutex_t g_mod_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -925,15 +928,15 @@ static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of da
 void w64_mods(const char *s)
 {
     static int again;
-    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes", "@special" };
-    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes, &M.special };
+    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes", "@special", "@space" };
+    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes, &M.special, &M.space };
     static const char *const STYLE[] = { "@comic", "@bright", "@colour", "@warm" };
     pthread_mutex_lock(&g_mod_mu);
     while (s && *s) {
         char n[56]; float v;
         if (sscanf(s, "%55s %f", n, &v) == 2) {
             int i = 0;
-            if (n[0] == '@') { for (; i < 15; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
+            if (n[0] == '@') { for (; i < 16; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
             else {
                 while (i < g_cvs && strcmp(g_cv[i].name, n)) i++;
                 if (i == g_cvs && g_cvs < 48) { strcpy(g_cv[g_cvs].name, n); g_cv[g_cvs++].is = v; }
@@ -1506,6 +1509,165 @@ static rgba_t turn_of(double t)                            /* the rainbow */
     c.b = s == 3 || s == 4 ? 1 : s == 2 ? f : s == 5 ? 1 - f : .02f;
     return c;
 }
+/* ------------------------------------------------------------------ the galaxy sky (mod menu: Night sky)
+ * Xavier's pictures, a purple planet for the moon and a blue and purple galaxy, come with the app (assets/sky, put in C:\Temp by
+ * Mods.java) and become pictures of the game (KismetRenderingLibrary's ImportFileAsTexture2D). The sky (Ultra Dynamic Sky) gets them
+ * where it names a picture of the moon or of the stars, and purple and blue where it names their colours: in its own settings and in
+ * its changeable materials. What it has goes to the log once; all is put back when it is turned off. */
+static uint64_t load_picture(uint64_t ctx, const char *win)
+{
+    const uint64_t fn = alive(g_rlib) ? function(g64(g_rlib + 0x10), "ImportFileAsTexture2D") : 0;
+    const uint64_t w = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0, f = fn ? parm(fn, NULL, "StrProperty", 0) : 0, r = fn ? parm(fn, NULL, "ObjectProperty", 1) : 0;
+    uint8_t *p = w && f && r ? room_for(fn) : NULL;
+    if (!p) { w64_log("[sky] no way to load a picture (%s)", fn ? "another kind of function" : alive(g_rlib) ? "no such function" : "no library"); return 0; }
+    static uint16_t name[2][160]; static int k;
+    uint16_t *s = name[k++ & 1]; int n = 0;
+    while (win[n] && n < 159) { s[n] = (uint8_t)win[n]; n++; }
+    s[n] = 0;
+    struct { uint64_t data; int32_t num, max; } fs = { (uint64_t)(uintptr_t)s, n + 1, n + 1 };
+    memcpy(p + g32(w + 0x44), &ctx, 8); memcpy(p + g32(f + 0x44), &fs, 16);
+    uint64_t tex = 0;
+    if (run(g_rlib, fn, p)) memcpy(&tex, p + g32(r + 0x44), 8);
+    free(p);
+    w64_log("[sky] picture %s: %s", win, alive(tex) ? "loaded" : "not loaded");
+    return alive(tex) ? tex : 0;
+}
+static int is_moon(const char *n) { return strcasestr(n, "moon") != NULL; }
+static int is_space(const char *n) { return strcasestr(n, "star") || strcasestr(n, "night sky") || strcasestr(n, "nightsky") || strcasestr(n, "milky") || strcasestr(n, "space") || strcasestr(n, "galaxy"); }
+/* only where a flat picture is now (a picture of the whole sky around, a cube, would not take one) */
+static int flat_picture(uint64_t o) { char b[128]; return alive(o) && !strcmp(NM(g64(o + 0x10) + 0x18, b), "Texture2D"); }
+static int is_colour(const char *n) { return strcasestr(n, "color") || strcasestr(n, "colour") || strcasestr(n, "tint"); }
+static void set_space(void)
+{
+    enum { KEPT = 64 };
+    static struct { uint64_t at, mid; uint8_t name[8]; int size, tex; uint8_t was[16]; } kept[KEPT];
+    static int nk, on; static uint64_t day, moon, sky; static double last;
+    static const rgba_t MOONC = { .62f, .36f, 1, 1 }, SKYC = { .42f, .5f, 1, 1 };
+    char b[128], t[128];
+    if (!M.space || !alive(g_day)) {                      /* off: as it was */
+        if (!on) return;
+        for (int i = 0; i < nk; i++) {
+            if (!kept[i].mid) { memcpy((void *)(uintptr_t)kept[i].at, kept[i].was, (size_t)kept[i].size); continue; }
+            if (!alive(kept[i].mid)) continue;
+            const uint64_t fn = function(g64(kept[i].mid + 0x10), kept[i].tex ? "SetTextureParameterValue" : "SetVectorParameterValue");
+            const uint64_t a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, v = fn ? parm(fn, NULL, kept[i].tex ? "ObjectProperty" : "StructProperty", 0) : 0;
+            uint8_t *p = a && v ? room_for(fn) : NULL;
+            if (!p) continue;
+            memcpy(p + g32(a + 0x44), kept[i].name, 8); memcpy(p + g32(v + 0x44), kept[i].was, kept[i].tex ? 8 : 16);
+            run(kept[i].mid, fn, p); free(p);
+        }
+        w64_log("[sky] the galaxy sky is off: %d things back as they were", nk);
+        nk = on = 0; day = 0;
+        return;
+    }
+    if (day == g_day && sec_now() - last < 5) return;    /* (again every 5 s: the sky may set its own colours again) */
+    const int first = day != g_day;
+    if (first) {
+        nk = 0;
+        moon = load_picture(g_day, "C:\\Temp\\galvan_moon.png");
+        sky = load_picture(g_day, "C:\\Temp\\galvan_night.jpg");
+    }
+    day = g_day; last = sec_now(); on = 1;
+    int changed = 0;
+    /* its own settings */
+    for (uint64_t cls = g64(g_day + 0x10); cls; cls = g64(cls + 0x40)) {
+        for (uint64_t p = g64(cls + 0x50); p; p = g64(p + 0x18)) {
+            const char *n = NM(p + 0x20, b), *ty = NM(g64(p + 8), t);
+            const int mo = is_moon(n), sp = !mo && is_space(n);
+            if (!mo && !sp) continue;
+            const uint32_t size = g32(p + 0x34); const uint64_t at = g_day + g32(p + 0x44);
+            uint8_t now[16] = { 0 };
+            if (size <= 16) memcpy(now, (void *)(uintptr_t)at, size);
+            const char *did = "left alone";
+            uint8_t want[16]; int w = 0;
+            if (strstr(ty, "ObjectProperty") && size == 8 && (strcasestr(n, "tex") || strcasestr(n, "picture"))) {
+                const uint64_t x = mo ? moon : sky, was = g64(at);
+                int mine = 0;
+                for (int i = 0; i < nk; i++) mine |= !kept[i].mid && kept[i].at == at;
+                if (x && (mine || flat_picture(was))) { memcpy(want, &x, 8); w = 8; did = mo ? "the purple moon" : "the galaxy"; }
+                else if (x) did = "left alone (not a flat picture)";
+            } else if (strstr(ty, "StructProperty") && size == 16 && is_colour(n)) {
+                memcpy(want, mo ? &MOONC : &SKYC, 16); w = 16; did = mo ? "purple" : "blue";
+            } else if (strstr(ty, "BoolProperty") && size == 1 && strcasestr(n, "custom") && strcasestr(n, "tex")) {
+                want[0] = 1; w = 1; did = "on";
+            } else if (mo && (strcasestr(n, "scale") || strcasestr(n, "size")) && (strstr(ty, "FloatProperty") || strstr(ty, "DoubleProperty"))) {
+                int seen = 0;
+                for (int i = 0; i < nk; i++) seen |= !kept[i].mid && kept[i].at == at;
+                if (!seen) {
+                    if (size == 4) { float f; memcpy(&f, now, 4); f *= 2; memcpy(want, &f, 4); } else { double d; memcpy(&d, now, 8); d *= 2; memcpy(want, &d, 8); }
+                    w = (int)size; did = "twice as big";
+                } else did = "twice as big";
+            }
+            if (first) w64_log("[sky] setting \"%s\" (%s, %u bytes): %s", n, ty, size, did);
+            if (!w || !memcmp(now, want, (size_t)w)) continue;
+            int seen = 0;
+            for (int i = 0; i < nk; i++) seen |= !kept[i].mid && kept[i].at == at;
+            if (!seen && nk < KEPT) { kept[nk].at = at; kept[nk].mid = 0; kept[nk].size = w; memcpy(kept[nk].was, now, 16); nk++; }
+            memcpy((void *)(uintptr_t)at, want, (size_t)w); changed++;
+        }
+    }
+    /* its changeable materials */
+    for (uint64_t cls = g64(g_day + 0x10); cls; cls = g64(cls + 0x40)) {
+        for (uint64_t p = g64(cls + 0x50); p; p = g64(p + 0x18)) {
+            if (!strstr(NM(g64(p + 8), t), "ObjectProperty") || g32(p + 0x34) != 8) continue;
+            const uint64_t mid = g64(g_day + g32(p + 0x44));
+            if (!alive(mid) || !derives(mid, "MaterialInstanceDynamic")) continue;
+            char mn[128]; NM(p + 0x20, mn);
+            for (int tex = 0; tex < 2; tex++) {
+                const uint64_t fn = function(g64(mid + 0x10), tex ? "SetTextureParameterValue" : "SetVectorParameterValue");
+                const uint64_t a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, v = fn ? parm(fn, NULL, tex ? "ObjectProperty" : "StructProperty", 0) : 0;
+                if (!a || !v) continue;
+                for (uint64_t m = mid; alive(m); ) {
+                    const uint64_t vv = variable(g64(m + 0x10), tex ? "TextureParameterValues" : "VectorParameterValues"), arr = vv ? g64(m + g32(vv + 0x44)) : 0;
+                    const int cnt = vv ? (int)g32(m + g32(vv + 0x44) + 8) : 0;
+                    const unsigned stride = tex ? 40 : 48;
+                    for (int x = 0; arr && x < cnt && x < 64; x++) {
+                        const char *n = NM(arr + stride * (unsigned)x, b);
+                        const int mo = is_moon(n), sp = !mo && is_space(n);
+                        if (!mo && !sp) continue;
+                        if (tex ? !(mo ? moon : sky) : !is_colour(n)) continue;
+                        uint8_t e[48];
+                        if (!get(arr + stride * (unsigned)x, e, stride)) break;
+                        if (tex) { uint64_t o; memcpy(&o, e + 16, 8); if (o != moon && o != sky && !flat_picture(o)) continue; }
+                        int seen = 0;
+                        for (int i = 0; i < nk; i++) seen |= kept[i].mid == mid && !memcmp(kept[i].name, e, 8);
+                        if (!seen && nk < KEPT) { kept[nk].mid = mid; kept[nk].at = 0; kept[nk].tex = tex; memcpy(kept[nk].name, e, 8); memcpy(kept[nk].was, e + 16, 16); nk++; }
+                        uint8_t *q = room_for(fn);
+                        if (!q) continue;
+                        const uint64_t x8 = mo ? moon : sky;
+                        memcpy(q + g32(a + 0x44), e, 8);
+                        if (tex) memcpy(q + g32(v + 0x44), &x8, 8); else memcpy(q + g32(v + 0x44), mo ? &MOONC : &SKYC, 16);
+                        if (run(mid, fn, q)) changed++;
+                        free(q);
+                        if (first) w64_log("[sky] material \"%s\": %s \"%s\" -> %s", mn, tex ? "picture" : "colour", n, tex ? (mo ? "the purple moon" : "the galaxy") : (mo ? "purple" : "blue"));
+                    }
+                    const uint64_t up = variable(g64(m + 0x10), "Parent");
+                    m = up ? g64(m + g32(up + 0x44)) : 0;
+                    if (m && !derives(m, "MaterialInstance")) break;
+                }
+            }
+        }
+    }
+    if (first) {                                          /* what it can do to take new settings */
+        char fl[600]; int fn = 0; fl[0] = 0;
+        for (uint64_t cls = g64(g_day + 0x10); cls && fn < 540; cls = g64(cls + 0x40))
+            for (uint64_t f = g64(cls + 0x48); f && fn < 540; f = g64(f + 0x28)) {
+                const char *n = NM(f + 0x18, b);
+                if (strcasestr(n, "update") || strcasestr(n, "static") || strcasestr(n, "construct") || strcasestr(n, "moon") || strcasestr(n, "star")) fn += snprintf(fl + fn, sizeof fl - (size_t)fn, "%s%s", fn ? ", " : "", n);
+            }
+        w64_log("[sky] what the sky can do: %s", fn ? fl : "nothing of these");
+        const char *const AGAIN[] = { "Update Static Variables", "UpdateStaticVariables", "Static Properties", "Update Settings" };
+        for (unsigned i = 0; i < sizeof AGAIN / sizeof *AGAIN; i++) {
+            const uint64_t f = like(g64(g_day + 0x10), AGAIN[i], 1);
+            uint8_t *q = f && !g64(f + 0x50) ? room_for(f) : NULL;
+            if (!q) continue;
+            const int ok = run(g_day, f, q); free(q);
+            w64_log("[sky] %s: %s", AGAIN[i], ok ? "done" : "no answer");
+            break;
+        }
+        w64_log("[sky] the galaxy sky is on: %d changes", changed);
+    }
+}
 static void set_trix(int turn)                            /* five times a second */
 {
     static uint64_t who, looked; static int c1, c2, fx, c3, c4, c5, c6, on, told;
@@ -1611,7 +1773,7 @@ static void mods(void)
             pthread_mutex_lock(&g_mod_mu); g_cv[i].is = v; pthread_mutex_unlock(&g_mod_mu);
         }
     }
-    hour_of_day(); set_weather(); set_size(); set_hud(M.hud);
+    hour_of_day(); set_weather(); set_size(); set_hud(M.hud); set_space();
 }
 static void *menu_main(void *u)
 {
