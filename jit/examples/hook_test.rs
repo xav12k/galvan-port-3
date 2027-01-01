@@ -4,6 +4,23 @@ use re2jit::cpu::*;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+extern "C" {
+    fn usf_unaligned_fault(uc: *mut libc::c_void) -> i32;
+}
+#[link(name = "unaligned", kind = "static")]
+extern "C" {}
+
+/// (A hook's jump reads its target from an odd address; the app has the same handler.)
+extern "C" fn on_fault(sig: i32, si: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    unsafe {
+        if sig == libc::SIGBUS && usf_unaligned_fault(uc) != 0 {
+            return;
+        }
+        eprintln!("signal {sig} at {:p}", (*si).si_addr());
+        libc::_exit(3);
+    }
+}
+
 const BASE: u64 = 0x1_4000_0000;
 const NEAR: u64 = 0x1_9000_0000;
 
@@ -64,6 +81,12 @@ fn main() {
     let u16_ = |o: usize| u16::from_le_bytes(raw[o..o + 2].try_into().unwrap()) as usize;
     let u32_ = |o: usize| u32::from_le_bytes(raw[o..o + 4].try_into().unwrap()) as usize;
     unsafe {
+        let mut sa: libc::sigaction = core::mem::zeroed();
+        sa.sa_sigaction = on_fault as *const () as usize;
+        sa.sa_flags = libc::SA_SIGINFO;
+        for s in [libc::SIGBUS, libc::SIGSEGV, libc::SIGILL, libc::SIGTRAP] {
+            libc::sigaction(s, &sa, core::ptr::null_mut());
+        }
         let pe = u32_(0x3c);
         let (nsec, opt) = (u16_(pe + 6), pe + 24);
         let (entry, size, hdr) = (BASE + u32_(opt + 16) as u64, u32_(opt + 56), u32_(opt + 60));

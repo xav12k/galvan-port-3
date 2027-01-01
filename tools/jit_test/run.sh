@@ -4,6 +4,8 @@
 set -e
 export W64_AHEAD=0                                  # (its own part below)
 cd "$(dirname "$0")"; W=${W:-/tmp/jit_test}; mkdir -p $W
+clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunaligned.a; ar rcs $W/libunaligned.a $W/unaligned.o
+if [ -z "$HOOKS_ONLY" ]; then
 for seed in ${SEEDS:-1 2 3}; do
   python3 gen.py $seed > $W/rnd$seed.cpp
   for o in O2 O1; do
@@ -14,7 +16,6 @@ for seed in ${SEEDS:-1 2 3}; do
   done
   clang++ -shared -fPIC -O1 -ffp-contract=off -fno-exceptions -fno-rtti -w -I. test.cpp $W/rnd$seed.cpp -o $W/ref$seed.so
 done
-clang -O2 -c ../../runtime/src/unaligned.c -o $W/unaligned.o; rm -f $W/libunaligned.a; ar rcs $W/libunaligned.a $W/unaligned.o
 ( cd ../../jit; RUSTFLAGS="-L $W" cargo build --release --example jit_test )
 T=$(ls ../../jit/target/release/examples/jit_test)
 rm -rf $W/cache; mkdir -p $W/cache; timeout 300 $T $W/t1O2.exe $W/ref1.so $W/cache faults
@@ -51,6 +52,7 @@ open(sys.argv[1],'wb').write(b)
 P
   run
 done; done
+fi
 echo "== code that changes while it runs (hooks); then again with the file of the first run"
 clang++ --target=x86_64-pc-windows-msvc -O2 -fno-exceptions -fno-rtti -fno-builtin -fno-threadsafe-statics -mno-stack-arg-probe -c hook.cpp -o $W/h.obj
 lld-link /nodefaultlib /entry:run_hook /subsystem:console /base:0x140000000 /fixed /out:$W/h.exe $W/h.obj
