@@ -1261,7 +1261,7 @@ static void set_weather(void)
  * so that no whole alien turns blue. What there is goes to the log, once for each body. */
 typedef struct { float r, g, b, a; } rgba_t;
 static const rgba_t COLOUR[] = { { 0, 0, 0, 1 }, { .05f, .25f, 1, 1 }, { 1, .03f, .03f, 1 }, { .5f, .06f, 1, 1 }, { 1, .6f, .05f, 1 }, { 1, .25f, .02f, 1 },
-    { 1, 1, 1, 1 }, { 1, .12f, .55f, 1 }, { .03f, .9f, 1, 1 }, { .012f, .012f, .012f, 1 }, { .1f, 1, .1f, 1 } };
+    { 1, 1, 1, 1 }, { 1, .12f, .55f, 1 }, { .03f, .9f, 1, 1 }, { .012f, .012f, .012f, 1 }, { .1f, 1, .1f, 1 }, { .55f, .58f, .63f, 1 } };
 enum { COLOURS = sizeof COLOUR / sizeof *COLOUR, SPOTS = 24 };
 static struct { uint64_t mat; uint8_t name[8]; rgba_t was; int second; } g_spot[SPOTS]; static int g_spots;
 static int of_trix(const char *s)

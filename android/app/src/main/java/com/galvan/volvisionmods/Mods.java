@@ -23,7 +23,7 @@ final class Mods {
         Mod(int tab, String key, String label, int bad, int start, String... values) { this.tab = tab; this.key = key; this.label = label; this.bad = bad; this.start = start; this.values = values; }
     }
     static final String[] TABS = { "GRAPHICS", "CITY AND SKY", "STYLE" };
-    private static final String[] COLOURS = { "Auto", "Blue", "Red", "Purple", "Gold", "Orange", "White", "Pink", "Cyan", "Black", "Green" };
+    private static final String[] COLOURS = { "Auto", "Blue", "Red", "Purple", "Gold", "Orange", "White", "Pink", "Cyan", "Black", "Green", "Silver" };
     private static String[] hours() { String[] h = new String[25]; h[0] = "Auto"; for (int i = 0; i < 24; i++) h[i + 1] = i + ":00"; return h; }
     /** New ones go to the end: a code that players share is the places of the choices, one after the other. */
     static final Mod[] ALL = {
