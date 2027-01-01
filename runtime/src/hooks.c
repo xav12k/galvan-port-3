@@ -183,6 +183,7 @@ int w64_hooks_init(const char *gamedir)
     snprintf(p, sizeof p, "%s/Galvan/Binaries/Win64/ue4ss/UE4SS.dll", gamedir);
     if (stat(p, &st)) { w64_log("[ue4ss] switched on, but %s is not there", p); return 0; }
     w64_log("[ue4ss] UE4SS.dll, %lld KB", (long long)st.st_size >> 10);
+    { extern const w64_export_t w64_ue4ss_over[]; w64_register_over(w64_ue4ss_over); }
     w64_register_over(hook_exports);
     w64_hooks_on = 1;
     return 1;

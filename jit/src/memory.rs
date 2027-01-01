@@ -1087,6 +1087,69 @@ std::thread_local! {
     static X87: core::cell::RefCell<X87State> = const { core::cell::RefCell::new(X87State::new()) };
 }
 
+pub(crate) const X87_STRINGS: u32 = 0x10000;
+
+/// PCMPESTRI, PCMPESTRM, PCMPISTRI, PCMPISTRM. `op`: 1 lengths end at a 0, 2 the result is a mask, 4 the second text is in
+/// memory, 8 the lengths have 64 bits. `how`: the instruction's constant, and the first register's number above it.
+unsafe fn string_compare(c: *mut SeCpu, op: u32, second: u64, how: u32) {
+    let cpu = &mut *c;
+    let a = cpu.xmm[(how >> 8 & 15) as usize];
+    let b = if op & 4 != 0 { core::ptr::read_unaligned(second as *const [u8; 16]) } else { cpu.xmm[(second & 15) as usize] };
+    let (words, signed) = (how & 1 != 0, how & 2 != 0);
+    let n = if words { 8usize } else { 16 };
+    let at = |t: &[u8; 16], i: usize| -> i32 {
+        match (words, signed) {
+            (false, false) => t[i] as i32,
+            (false, true) => t[i] as i8 as i32,
+            (true, false) => u16::from_le_bytes([t[i * 2], t[i * 2 + 1]]) as i32,
+            (true, true) => i16::from_le_bytes([t[i * 2], t[i * 2 + 1]]) as i32,
+        }
+    };
+    let len = |t: &[u8; 16], r: u64| -> usize {
+        if op & 1 != 0 {
+            (0..n).find(|&i| at(t, i) == 0).unwrap_or(n)
+        } else {
+            let v = if op & 8 != 0 { (r as i64).unsigned_abs() } else { (r as u32 as i32).unsigned_abs() as u64 };
+            v.min(n as u64) as usize
+        }
+    };
+    let (la, lb) = (len(&a, cpu.r[0]), len(&b, cpu.r[2]));
+    let mut res = 0u32;
+    for j in 0..n {
+        let hit = match how >> 2 & 3 {
+            0 => j < lb && (0..la).any(|i| at(&a, i) == at(&b, j)),
+            1 => j < lb && (0..la / 2).any(|i| at(&a, i * 2) <= at(&b, j) && at(&b, j) <= at(&a, i * 2 + 1)),
+            2 => if j < la && j < lb { at(&a, j) == at(&b, j) } else { j >= la && j >= lb },
+            _ => (0..n - j).all(|i| i >= la || (i + j < lb && at(&a, i) == at(&b, i + j))),
+        };
+        res |= u32::from(hit) << j;
+    }
+    match how >> 4 & 3 {
+        1 => res ^= (1u32 << n) - 1,
+        3 => res ^= (1u32 << lb) - 1,
+        _ => {}
+    }
+    if op & 2 != 0 {
+        let mut x = [0u8; 16];
+        if how & 0x40 != 0 {
+            for (i, v) in x.iter_mut().enumerate() {
+                *v = if res >> (if words { i / 2 } else { i }) & 1 != 0 { 0xFF } else { 0 };
+            }
+        } else {
+            x[..4].copy_from_slice(&res.to_le_bytes());
+        }
+        cpu.xmm[0] = x;
+    } else {
+        cpu.r[1] = if res == 0 { n as u64 } else if how & 0x40 != 0 { 31 - res.leading_zeros() as u64 } else { res.trailing_zeros() as u64 };
+    }
+    cpu.flags &= !FLAG_ARITH;
+    for (on, f) in [(res != 0, FLAG_CF), (lb < n, FLAG_ZF), (la < n, FLAG_SF), (res & 1 != 0, FLAG_OF)] {
+        if on {
+            cpu.flags |= f;
+        }
+    }
+}
+
 /// Minimal x87 FPU helper.
 /// `op`:
 ///   1=FLD_M32, 2=FLD_M64, 3=FILD_M16, 4=FILD_M32, 5=FILD_M64, 6=FLD_STi, 7=FLDZ, 8=FLD1,
@@ -1100,6 +1163,10 @@ std::thread_local! {
 ///   50=FRNDINT, 51=FIST_M16, 52=FISTTP_M16.
 #[no_mangle]
 pub unsafe extern "C" fn se_jit_x87_op(c: *mut SeCpu, op: u32, addr_or_reg: u64, identity: u32) -> i32 {
+    if op & X87_STRINGS != 0 {
+        string_compare(c, op, addr_or_reg, identity);
+        return SE_OK;
+    }
     let id = identity != 0;
     let load_f32 = |c: *mut SeCpu, a: u64| -> f64 {
         let bits = if id { core::ptr::read_unaligned(a as *const u32) } else { se_jit_load_u64(c, a, 4) as u32 };

@@ -1409,6 +1409,32 @@ impl<'a, 'b> Lowerer<'a, 'b> {
                 return Ok(None);
             }
 
+            // SSE4.2 string comparisons: lengths in EAX / EDX or up to the first 0; the result in ECX or XMM0, and flags.
+            // (Through the x87 helper, whose arguments fit: no new number that older files would not know.)
+            Mnemonic::Pcmpestri | Mnemonic::Pcmpestrm | Mnemonic::Pcmpistri | Mnemonic::Pcmpistrm
+            | Mnemonic::Pcmpestri64 | Mnemonic::Pcmpestrm64 if self.identity_mem => {
+                let m = ins.mnemonic();
+                let wide = matches!(m, Mnemonic::Pcmpestri64 | Mnemonic::Pcmpestrm64);
+                let implicit = matches!(m, Mnemonic::Pcmpistri | Mnemonic::Pcmpistrm);
+                let mask = matches!(m, Mnemonic::Pcmpestrm | Mnemonic::Pcmpistrm | Mnemonic::Pcmpestrm64);
+                let first = xmm_index(ins.op0_register()).unwrap() as u32;
+                let in_memory = ins.op1_kind() == OpKind::Memory;
+                let second = if in_memory {
+                    self.effective_addr(ins)
+                } else {
+                    let i = xmm_index(ins.op1_register()).unwrap();
+                    self.b.ins().iconst(types::I64, i as i64)
+                };
+                let op = crate::memory::X87_STRINGS | u32::from(implicit) | u32::from(mask) << 1 | u32::from(in_memory) << 2 | u32::from(wide) << 3;
+                self.flush_state_to_cpu();
+                let fn_addr = self.helper_ptr(HelperId::X87Op);
+                let op_v = self.b.ins().iconst(types::I32, op as i64);
+                let how = self.b.ins().iconst(types::I32, (ins.immediate8() as u32 | first << 8) as i64);
+                self.b.ins().call_indirect(self.sig_x87_4, fn_addr, &[self.cpu, op_v, second, how]);
+                self.load_state_from_cpu();
+                Ok(Some(false))
+            }
+
             _ => Ok(None),
         }
     }

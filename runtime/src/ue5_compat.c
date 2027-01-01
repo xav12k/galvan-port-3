@@ -179,6 +179,7 @@ static void cnd_init_in_situ_(CPU *c) { uint64_t p = A(0); if (p) { wr64(p, 0); 
 static void cnd_destroy_in_situ_(CPU *c) { uint64_t p = A(0); if (p) { pthread_cond_t *cv = (pthread_cond_t *)(uintptr_t)rd64(p); if (cv) { pthread_cond_destroy(cv); free(cv); wr64(p, 0); } } RETV(); }
 static void cnd_wait_(CPU *c) { pthread_cond_t *cv = cnd_get(A(0)); pthread_mutex_t *pm = mtx_get(A(1)); if (cv && pm) pthread_cond_wait(cv, pm); RET(0); }
 static void cnd_broadcast_(CPU *c) { pthread_cond_t *cv = cnd_get(A(0)); if (cv) pthread_cond_broadcast(cv); RET(0); }
+static void mtx_trylock_(CPU *c) { pthread_mutex_t *pm = mtx_get(A(0)); RET(pm && pthread_mutex_trylock(pm) ? 3 /* _Thrd_busy */ : 0); }
 static void thrd_yield_(CPU *c) { sched_yield(); RETV(); }
 static void thrd_id_(CPU *c) { RET(w64_thread_id()); }
 static pthread_mutex_t g_sptr_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -419,6 +420,15 @@ uint64_t w64_data_import(const char *dll, const char *name)
     if (!strcmp(name, "?id@?$ctype@D@std@@2V0locale@2@A")) return (uint64_t)(uintptr_t)&g_msvcp_id_ctype_c;
     if (!strcmp(name, "?id@?$ctype@_W@std@@2V0locale@2@A")) return (uint64_t)(uintptr_t)&g_msvcp_id_ctype_w;
     if (!strcmp(name, "?id@?$collate@D@std@@2V0locale@2@A")) { msvcp_init_locale(); return (uint64_t)(uintptr_t)&g_msvcp_id_collate_c; }
+    {   /* (UE4SS) no ready-made facets for these: the program makes its own when it asks for one */
+        static const char *const more[] = { "?id@?$numpunct@_W@std@@2V0locale@2@A", "?id@?$collate@_W@std@@2V0locale@2@A", "?id@?$codecvt@_SDU_Mbstatet@@@std@@2V0locale@2@A",
+            "?id@?$time_put@_WV?$ostreambuf_iterator@_WU?$char_traits@_W@std@@@std@@@std@@2V0locale@2@A", "?id@?$numpunct@D@std@@2V0locale@2@A" };
+        static uint64_t ids[5] = { 6, 7, 8, 9, 31 };
+        static int32_t count = 31;
+        for (int i = 0; i < 5; i++)
+            if (!strcmp(name, more[i])) { msvcp_init_locale(); g_msvcp_facet_vec[ids[i]] = 0; return (uint64_t)(uintptr_t)&ids[i]; }
+        if (!strcmp(name, "?_Id_cnt@id@locale@std@@0HA")) return (uint64_t)(uintptr_t)&count;
+    }
     if (!strcmp(name, "?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA")) return (uint64_t)(uintptr_t)&g_msvcp_raise_handler;
     return 0;
 }
@@ -437,7 +447,7 @@ static void msvcp_ret_sret_loc_(CPU *c)
     }
     RET(sr);
 }
-static void msvcp_loc_getfacet_(CPU *c) { msvcp_init_locale(); if (A(1) == g_msvcp_id_collate_c) RET(0); RET((uint64_t)(uintptr_t)g_msvcp_facet); }
+static void msvcp_loc_getfacet_(CPU *c) { msvcp_init_locale(); if (A(1) < 32 && !g_msvcp_facet_vec[A(1)]) RET(0); RET((uint64_t)(uintptr_t)g_msvcp_facet); }
 static void msvcp_smanip_prec_(CPU *c)
 {
     /* void _setprecision(ios_base& ios, streamsize n) */
@@ -468,29 +478,27 @@ static void msvcp_yarn_assign_(CPU *c)
     }
     RET(self);
 }
-/* Exact MSVC 2010 (MSVCP100.dll) x64 basic_streambuf<char> layout (sizeof == 0x70):
- * +0x00 vtable,   +0x08 _Mylock (8B),
- * +0x10 _Gfirst,  +0x18 _Pfirst,
- * +0x20 _IGfirst, +0x28 _IPfirst, +0x30 _Gnext,   +0x38 _Pnext,
- * +0x40 _IGnext,  +0x48 _IPnext,  +0x50 _Gcount (int), +0x54 _Pcount (int),
- * +0x58 _IGcount (int*), +0x60 _IPcount (int*), +0x68 _Plocale (locale*) */
-#define SB_IGFIRST 0x20
-#define SB_IPFIRST 0x28
-#define SB_IGNEXT  0x40
-#define SB_IPNEXT  0x48
-#define SB_IGCOUNT 0x58
-#define SB_IPCOUNT 0x60
-#define SB_PLOCALE 0x68
+/* MSVCP140 x64 basic_streambuf (sizeof 0x68; the old MSVCP100 had a lock at +8 and everything 8 bytes further on):
+ * +0x00 vtable,   +0x08 _Gfirst,  +0x10 _Pfirst,
+ * +0x18 _IGfirst, +0x20 _IPfirst, +0x28 _Gnext,   +0x30 _Pnext,
+ * +0x38 _IGnext,  +0x40 _IPnext,  +0x48 _Gcount (int), +0x4C _Pcount (int),
+ * +0x50 _IGcount (int*), +0x58 _IPcount (int*), +0x60 _Plocale (locale*) */
+#define SB_IGFIRST 0x18
+#define SB_IPFIRST 0x20
+#define SB_IGNEXT  0x38
+#define SB_IPNEXT  0x40
+#define SB_IGCOUNT 0x50
+#define SB_IPCOUNT 0x58
+#define SB_PLOCALE 0x60
 static void sb_init_obj(uint64_t s)
 {
     if (s) {
-        wr64(s + 0x08, 0);
-        wr64(s + 0x10, 0); wr64(s + 0x18, 0);
-        wr64(s + SB_IGFIRST, s + 0x10); wr64(s + SB_IPFIRST, s + 0x18);
-        wr64(s + 0x30, 0); wr64(s + 0x38, 0);
-        wr64(s + SB_IGNEXT,  s + 0x30); wr64(s + SB_IPNEXT,  s + 0x38);
-        wr32(s + 0x50, 0); wr32(s + 0x54, 0);
-        wr64(s + SB_IGCOUNT, s + 0x50); wr64(s + SB_IPCOUNT, s + 0x54);
+        wr64(s + 0x08, 0); wr64(s + 0x10, 0);
+        wr64(s + SB_IGFIRST, s + 0x08); wr64(s + SB_IPFIRST, s + 0x10);
+        wr64(s + 0x28, 0); wr64(s + 0x30, 0);
+        wr64(s + SB_IGNEXT,  s + 0x28); wr64(s + SB_IPNEXT,  s + 0x30);
+        wr32(s + 0x48, 0); wr32(s + 0x4C, 0);
+        wr64(s + SB_IGCOUNT, s + 0x48); wr64(s + SB_IPCOUNT, s + 0x4C);
         msvcp_init_locale();
         wr64(s + SB_PLOCALE, (uint64_t)(uintptr_t)g_msvcp_locale_obj);
     }
@@ -2761,6 +2769,7 @@ static const w64_export_t ue5_compat_exports[] = {
     { "MSVCP140.dll", "_Mtx_init_in_situ", mtx_init_in_situ_ },
     { "MSVCP140.dll", "_Mtx_destroy_in_situ", mtx_destroy_in_situ_ },
     { "MSVCP140.dll", "_Mtx_lock", mtx_lock_ },
+    { "MSVCP140.dll", "_Mtx_trylock", mtx_trylock_ },
     { "MSVCP140.dll", "_Mtx_unlock", mtx_unlock_ },
     { "MSVCP140.dll", "_Cnd_init_in_situ", cnd_init_in_situ_ },
     { "MSVCP140.dll", "_Cnd_destroy_in_situ", cnd_destroy_in_situ_ },
