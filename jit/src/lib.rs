@@ -33,6 +33,8 @@ struct JitEngine {
     ahead_progress: Progress,
     /// Functions taken from the file of `ahead`, while playing.
     ahead_used: AtomicU64,
+    /// Code that the program wrote or changed while it runs (hooks): never from a file, never into one.
+    changed: RwLock<Vec<(u64, u64)>>,
 }
 
 impl JitEngine {
@@ -49,6 +51,7 @@ impl JitEngine {
             ahead: RwLock::new(None),
             ahead_progress: Progress::default(),
             ahead_used: AtomicU64::new(0),
+            changed: RwLock::new(Vec::new()),
         }
     }
 
@@ -69,8 +72,11 @@ impl JitEngine {
         if let Some(hit) = self.nt_table.get_tagged(target) {
             return Some(hit);
         }
-        if let Some(hit) = self.from_ahead(target) {
-            return Some(hit);
+        let changed = self.changed.read().unwrap().iter().any(|r| target >= r.0 && target < r.1);
+        if !changed {
+            if let Some(hit) = self.from_ahead(target) {
+                return Some(hit);
+            }
         }
 
         let imgs = self.images.read().unwrap();
@@ -95,7 +101,7 @@ impl JitEngine {
 
         // Persist unpatched template bytes + relocs to on-device cache before patching.
         if let Ok(cache_guard) = self.cache.read() {
-            if let Some(ref dc) = *cache_guard {
+            if let Some(dc) = cache_guard.as_ref().filter(|_| !changed) {
                 let flags = if has_eh { FLAG_EH } else { 0 };
                 dc.append(target, flags, &compiled);
             }
@@ -134,7 +140,9 @@ impl JitEngine {
     fn from_ahead(&self, target: u64) -> Option<(SeNtFn64, bool)> {
         let g = self.ahead.read().unwrap();
         let mut found = g.as_ref()?.read(target);
-        found.retain(|f| f.va == target || self.nt_table.get_tagged(f.va).is_none());
+        let ch = self.changed.read().unwrap();
+        found.retain(|f| f.va == target || (self.nt_table.get_tagged(f.va).is_none() && !ch.iter().any(|r| f.va >= r.0 && f.va < r.1)));
+        drop(ch);
         if let (Some(f), Some(dc)) = (found.first(), self.cache.read().unwrap().as_ref()) {
             // The game needs this one: next time it is loaded with the others at the start.
             dc.append(f.va, if f.has_eh { FLAG_EH } else { 0 }, &f.code);
@@ -480,6 +488,112 @@ pub extern "C" fn w64_jit_retranslate(va: u64) -> i32 {
     let Ok(at) = eng.arena.emit_live(&code.bytes) else { return -1 };
     eng.nt_table.insert_tagged(lo, unsafe { core::mem::transmute::<*const u8, SeNtFn64>(at) }, pe.is_eh_entry(lo));
     0
+}
+
+/// Pages outside the program's images that hold code: a small open table, looked at without a lock for each call that leaves the
+/// images (only once there is one).
+static ANY_PLAIN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static PLAIN: [AtomicU64; 4096] = [const { AtomicU64::new(0) }; 4096];
+
+#[inline(always)]
+fn plain_slot(page: u64) -> usize {
+    (page.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 52) as usize
+}
+
+#[inline(always)]
+pub(crate) fn is_plain_code(va: u64) -> bool {
+    if !ANY_PLAIN.load(Ordering::Relaxed) {
+        return false;
+    }
+    let page = va >> 12;
+    let mut i = plain_slot(page);
+    for _ in 0..PLAIN.len() {
+        match PLAIN[i].load(Ordering::Relaxed) {
+            0 => return false,
+            p if p == page => return true,
+            _ => i = (i + 1) & (PLAIN.len() - 1),
+        }
+    }
+    false
+}
+
+#[no_mangle]
+pub extern "C" fn w64_jit_is_plain_code(va: u64) -> i32 {
+    is_plain_code(va) as i32
+}
+
+/// Memory outside the images that the program made executable. What was translated there before is forgotten.
+#[no_mangle]
+pub extern "C" fn w64_jit_add_code(base: u64, size: u64) -> i32 {
+    let (lo, hi) = (base & !0xFFF, (base + size + 0xFFF) & !0xFFF);
+    if size == 0 || hi <= lo || hi - lo > 64 << 20 {
+        return -1;
+    }
+    let eng = engine();
+    let _guard = eng.compile_lock.lock().unwrap();
+    let mut imgs = eng.images.write().unwrap();
+    if imgs.iter().any(|p| p.contains_code(lo) && hi <= p.code_hi) {
+        drop(imgs);
+        eng.nt_table.forget(base, base + size);
+        return 0;
+    }
+    let used = PLAIN.iter().filter(|p| p.load(Ordering::Relaxed) != 0).count();
+    if used + ((hi - lo) >> 12) as usize > PLAIN.len() / 2 {
+        eprintln!("[jit] too much code outside the program: 0x{lo:x}..0x{hi:x} not taken");
+        return -1;
+    }
+    // (The new one before those it may overlap. Never in front of the program itself, which others take as the first.)
+    let at = imgs.len().min(1);
+    imgs.insert(at, MappedPe::plain(lo, (hi - lo) as usize));
+    for page in lo >> 12..hi >> 12 {
+        let mut i = plain_slot(page);
+        loop {
+            match PLAIN[i].load(Ordering::Relaxed) {
+                0 => {
+                    PLAIN[i].store(page, Ordering::Release);
+                    break;
+                }
+                p if p == page => break,
+                _ => i = (i + 1) & (PLAIN.len() - 1),
+            }
+        }
+    }
+    eng.changed.write().unwrap().push((lo, hi));
+    ANY_PLAIN.store(true, Ordering::Release);
+    0
+}
+
+/// Images whose translations are not kept in the file: another version of a mod loader may come to the same address.
+#[no_mangle]
+pub extern "C" fn w64_jit_not_kept(base: u64, size: u64) {
+    engine().changed.write().unwrap().push((base, base + size));
+}
+
+/// The program changed its own code at `lo..hi` (a hook was set or taken away): the functions there are translated anew at their
+/// next call. Returns how many translations were forgotten.
+#[no_mangle]
+pub extern "C" fn w64_jit_code_changed(lo: u64, hi: u64) -> i32 {
+    let eng = engine();
+    let _guard = eng.compile_lock.lock().unwrap();
+    let (mut a, mut b) = (lo, hi);
+    {
+        let imgs = eng.images.read().unwrap();
+        if let Some(pe) = imgs.iter().find(|p| p.contains_code(lo)) {
+            for va in [lo, hi.saturating_sub(1)] {
+                if let Some(r) = pe.pdata_range_for(va) {
+                    a = a.min(r.0);
+                    b = b.max(r.1);
+                }
+            }
+        }
+    }
+    {
+        let mut ch = eng.changed.write().unwrap();
+        if !ch.contains(&(a, b)) {
+            ch.push((a, b));
+        }
+    }
+    eng.nt_table.forget(a, b) as i32
 }
 
 /// How many functions `w64_jit_prepare` has to translate (0: nothing to do).

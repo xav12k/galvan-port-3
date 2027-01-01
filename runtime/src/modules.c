@@ -202,7 +202,10 @@ __attribute__((weak)) uint64_t w64_data_import(const char *dll, const char *name
 
 int w64_modules_init(const char *gamedir)
 {
+    int w64_hooks_init(const char *);
+    const int loader = w64_hooks_init(gamedir);
     for (int i = 0; i < w64_nmodspecs && i < W64_MAX_MODULES; i++) {
+        if (!loader && !strcmp(w64_modspecs[i].name, "UE4SS")) continue;
         w64_module_t *m = &g_mods[g_nmods];
         memset(m, 0, sizeof *m);
         m->spec = &w64_modspecs[i];

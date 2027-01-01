@@ -293,6 +293,18 @@ uint64_t w64_vmem_live;
 static vreg_t *g_vregs;
 static pthread_mutex_t g_vmu = PTHREAD_MUTEX_INITIALIZER;
 
+extern int w64_hooks_on;                                         /* hooks.c: a mod loader is there */
+void w64_code_protect(uint64_t at, uint64_t n, uint32_t prot);
+void w64_vreg_add(uint64_t at, uint64_t size)
+{
+    vreg_t *r = malloc(sizeof *r);
+    if (!r) return;
+    r->base = at; r->size = size;
+    pthread_mutex_lock(&g_vmu);
+    w64_vmem_live += size;
+    r->next = g_vregs; g_vregs = r;
+    pthread_mutex_unlock(&g_vmu);
+}
 static void VirtualAlloc_(CPU *c)
 {
     uint64_t addr = A(0), size = (A(1) + 0xFFF) & ~0xFFFull;
@@ -301,7 +313,7 @@ static void VirtualAlloc_(CPU *c)
         /* commit inside an existing reservation: already readable/writable */
         pthread_mutex_lock(&g_vmu);
         for (vreg_t *r = g_vregs; r; r = r->next)
-            if (addr >= r->base && addr < r->base + r->size) { pthread_mutex_unlock(&g_vmu); RET(addr & ~0xFFFull); }
+            if (addr >= r->base && addr < r->base + r->size) { pthread_mutex_unlock(&g_vmu); if (w64_hooks_on) w64_code_protect(addr & ~0xFFFull, size, AU(3)); RET(addr & ~0xFFFull); }
         pthread_mutex_unlock(&g_vmu);
     }
     if (!(type & 0x3000)) RET(0);
@@ -339,6 +351,7 @@ static void VirtualAlloc_(CPU *c)
     pthread_mutex_lock(&g_vmu);
     r->next = g_vregs; g_vregs = r;
     pthread_mutex_unlock(&g_vmu);
+    if (w64_hooks_on) w64_code_protect((uintptr_t)p, size, AU(3));
     RET((uintptr_t)p);
 }
 
@@ -380,7 +393,8 @@ static void VirtualProtect_(CPU *c)
 {
     w64_boot_protect(A(0), A(1), AU(2));
     if (w64_trace) w64_log("[k32] VirtualProtect(addr=%#llx sz=%llu prot=%#x)", (unsigned long long)A(0), (unsigned long long)A(1), AU(2));
-    if (A(3)) wr32(A(3), 0x04 /* PAGE_READWRITE */);
+    if (w64_hooks_on) w64_code_protect(A(0), A(1), AU(2));
+    if (A(3)) wr32(A(3), w64_hooks_on && w64_module_by_va(A(0)) ? 0x20 /* PAGE_EXECUTE_READ */ : 0x04 /* PAGE_READWRITE */);
     RET(1);
 }
 /* VirtualQuery: fast path checks loaded modules and VirtualAlloc regions; fallback parses

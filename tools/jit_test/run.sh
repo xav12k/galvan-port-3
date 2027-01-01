@@ -51,3 +51,9 @@ open(sys.argv[1],'wb').write(b)
 P
   run
 done; done
+echo "== code that changes while it runs (hooks); then again with the file of the first run"
+clang++ --target=x86_64-pc-windows-msvc -O2 -fno-exceptions -fno-rtti -fno-builtin -fno-threadsafe-statics -mno-stack-arg-probe -c hook.cpp -o $W/h.obj
+lld-link /nodefaultlib /entry:run_hook /subsystem:console /base:0x140000000 /fixed /out:$W/h.exe $W/h.obj
+( cd ../../jit; RUSTFLAGS="-L $W" cargo build --release --example hook_test )
+H=../../jit/target/release/examples/hook_test
+for ahead in 0 1; do rm -rf $W/hc; mkdir -p $W/hc; for again in 1 2; do W64_AHEAD=$ahead SE64_JIT_OPT=31 timeout 120 $H $W/h.exe $W/hc 2> $W/log || { tail -20 $W/log; exit 1; }; done; done

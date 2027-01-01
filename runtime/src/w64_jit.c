@@ -217,6 +217,7 @@ static int way_of(uint32_t i, uint64_t target)
 static int32_t se_dispatch_bridge(SeCpu *sc, uint64_t target)
 {
     uint64_t ret_addr = rd64(sc->r[4]);
+    { extern int w64_code_open; void w64_code_look(void); if (__builtin_expect(w64_code_open, 0)) w64_code_look(); }     /* hooks.c */
     uint64_t k = target - HLE_BASE;
     if (k < (uint64_t)W64_SENT_SLOTS * HLE_STRIDE) {
         uint32_t i = (uint32_t)(k / HLE_STRIDE);
@@ -368,6 +369,7 @@ int w64_jit_setup(const char *userdir)
             w64_log("[jit] w64_jit_add_image failed for %s", g_mods[i].spec->name);
             return -1;
         }
+        if (!strcmp(g_mods[i].spec->name, "UE4SS")) { void w64_jit_not_kept(uint64_t, uint64_t); w64_jit_not_kept(g_mods[i].base, g_mods[i].size); }
     }
     w64_jit_prepare();
     boxes_in_groups();

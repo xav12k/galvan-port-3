@@ -2,7 +2,7 @@
 name: Translator test
 on:
   push:
-    branches: [jit-test]
+    branches: [jit-test, bellwood]
 jobs:
   test:
     strategy:

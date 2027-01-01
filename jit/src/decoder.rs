@@ -22,6 +22,20 @@ unsafe impl Send for MappedPe {}
 unsafe impl Sync for MappedPe {}
 
 impl MappedPe {
+    /// Memory that holds code the program wrote itself (a hook's trampoline): no headers, no table of functions.
+    pub fn plain(base: u64, size: usize) -> Self {
+        Self {
+            base,
+            bytes: base as *const u8,
+            size,
+            pdata: Vec::new(),
+            eh_funcs: HashSet::new(),
+            ro_ranges: Vec::new(),
+            code_lo: base,
+            code_hi: base + size as u64,
+        }
+    }
+
     /// Parse PE64 headers directly from the mapped image in memory.
     pub unsafe fn from_memory(base: u64, bytes: *const u8, size: usize) -> Self {
         let mut pdata = Vec::new();

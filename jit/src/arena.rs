@@ -259,6 +259,29 @@ impl CodeTable {
         self.fallback.lock().unwrap().insert(target, raw);
     }
 
+    /// The translations of the functions that start in `lo..hi` are forgotten: the next call translates them anew. Returns how
+    /// many there were. (Their old code stays, a thread may be inside.)
+    pub fn forget(&self, lo: u64, hi: u64) -> usize {
+        let mut n = 0;
+        for slot in self.slots.iter() {
+            let t = slot.target.load(Ordering::Relaxed);
+            if t >= lo && t < hi && !slot.fn_ptr.swap(ptr::null_mut(), Ordering::AcqRel).is_null() {
+                cell_store(t, 0);
+                n += 1;
+            }
+        }
+        self.fallback.lock().unwrap().retain(|&t, _| {
+            let gone = t >= lo && t < hi;
+            if gone {
+                cell_store(t, 0);
+                n += 1;
+            }
+            !gone
+        });
+        GEN.fetch_add(1, Ordering::Release);
+        n
+    }
+
     pub fn clear(&self) {
         for slot in self.slots.iter() {
             slot.fn_ptr.store(ptr::null_mut(), Ordering::Release);

@@ -550,7 +550,7 @@ pub unsafe fn invoke_jit(c: *mut SeCpu, target: u64, func: SeNtFn64, has_eh: boo
 /// and native DXVK COM vtables go through `c->dispatch(c, target)`.
 #[inline]
 unsafe fn nt_dispatch_one(c: *mut SeCpu, target: u64, _resume: u64, _rsp_after_push: u64) -> i32 {
-    if (0x14000_0000..0x20000_0000).contains(&target) {
+    if (0x14000_0000..0x20000_0000).contains(&target) || crate::is_plain_code(target) {
         let f = crate::arena::cell_load((*c).region_count_shared as usize, target);
         if f != 0 {
             let func: SeNtFn64 = core::mem::transmute(f);
@@ -712,7 +712,7 @@ pub unsafe extern "C" fn se_jit_call_nt_guest(c: *mut SeCpu, target: u64, resume
         if let Some(rc) = quick_call(c, target, resume) {
             return rc;
         }
-    } else if (*c).error == SE_OK && (*c).call_depth < (*c).call_limit {
+    } else if (*c).error == SE_OK && (*c).call_depth < (*c).call_limit && !crate::is_plain_code(target) {
         // A Windows or DXVK function: straight to the runtime
         if let Some(disp) = (*c).dispatch {
             let cpu = &mut *c;

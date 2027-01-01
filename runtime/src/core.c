@@ -305,7 +305,7 @@ static int dll_eq(const char *a, const char *b)
 }
 
 /* These take the place of what is registered under the same name (placeholders of other ports' tables). */
-static void w64_register_over(const w64_export_t *tab)
+void w64_register_over(const w64_export_t *tab)
 {
     for (; tab->name; tab++) {
         int hit = 0;
@@ -620,6 +620,10 @@ void dispatch(CPU *c, uint64_t target)
     }
     /* Fast path for native COM methods (DXVK D3D11/DXGI): host code never overlaps
      * guest PE VAs, so check before probing the 16 MB guest function hash table. */
+#ifdef W64_LAZY_JIT
+    { extern int w64_hooks_on, w64_jit_dispatch(CPU *, uint64_t); extern int32_t w64_jit_is_plain_code(uint64_t);
+      if (__builtin_expect(w64_hooks_on, 0) && w64_jit_is_plain_code(target) && w64_jit_dispatch(c, target)) return; }     /* (a hook's own code: hooks.c) */
+#endif
     if (w64_native_code(target)) {
         static uint32_t ncslot = (uint32_t)-1;
         if (ncslot == (uint32_t)-1) ncslot = w64_import_slot("native", "COM method");
@@ -1009,6 +1013,7 @@ int w64_run_entry(void)
     CPU *c = calloc(1, sizeof(CPU));
     w64_thread_attach(c);
     if (w64_module_attach(&g_mods[0])) w64_fatal(c, "module initialisation failed");
+    { void w64_hooks_start(CPU *); w64_hooks_start(c); }
     w64_log("[run] entry %#llx", (unsigned long long)w64_entry);
     uint64_t r = w64_call(c, w64_entry, 0);
     w64_log("[run] entry returned %#llx", (unsigned long long)r);
