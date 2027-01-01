@@ -2,7 +2,7 @@
 
 ## v0.3.38
 
-- Mod menu: Special Ben now looks like the red and black Ben: red and black Omnitrix, black stripes, the 10 logo as it was, and red for the aliens' green.
+- Mod menu: Special Ben is now Albedo mode, and looks like the red and black Ben: red and black Omnitrix, black stripes, the 10 logo as it was, and red for the aliens' green.
 - Mod menu: turning Special Ben off brings back Ben's own look, and his trousers keep their own colour.
 
 ## v0.3.37
