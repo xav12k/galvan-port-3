@@ -21,6 +21,8 @@ void *hp_wsi_set_window(ANativeWindow *window);
 int hp_wsi_has_window(void);
 void hp_wsi_set_screen(uint32_t w, uint32_t h);
 void hp_wsi_pause(int paused, int wait_ms);
+void w64_user32_away(int away, int wait_ms);              /* user32.c */
+int w64_user32_rests(void);
 void hp_dxvk_save_pipeline_cache(void) __attribute__((weak));
 void wdLoadCustomVulkanDriver(const char *tempDir);
 const char *wdGetVulkanDriverSummary(void);
@@ -166,13 +168,17 @@ static bool SDLCALL app_lifecycle_watch(void *userdata, SDL_Event *e)
             SDL_ClearAudioStream(g_astream);
         }
         w64_user32_post_input(WM_ACTIVATEAPP, 0, 0);
+        w64_user32_away(1, 400);
+        const int rests = w64_user32_rests();
         hp_wsi_pause(1, 2000);
         hp_wsi_set_window(NULL);
         if (hp_dxvk_save_pipeline_cache) hp_dxvk_save_pipeline_cache();
-        w64_log("[android] paused (surface detached)");
+        w64_log("[android] paused (surface detached)%s", rests ? ", the game rests" : ", the game stops at its next picture");
     } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
         attach_surface();
         hp_wsi_pause(0, 0);
+        w64_user32_away(0, 0);
+        w64_log("[android] back");
         if (g_astream) SDL_ResumeAudioStreamDevice(g_astream);
         w64_user32_post_input(WM_ACTIVATEAPP, 1, 0);
     }
@@ -752,6 +758,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
                 attach_surface();
                 if (hp_wsi_has_window()) {
                     hp_wsi_pause(0, 0);
+                    w64_user32_away(0, 0);
                     w64_user32_post_input(WM_ACTIVATEAPP, 1, 0);
                 }
             }

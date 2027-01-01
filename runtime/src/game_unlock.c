@@ -717,10 +717,10 @@ static int find_pictures(void)
  * people, 8 to each path; and small scripts that look around in every picture. So:
  *  - a timer of the traffic runs once in a picture at most;
  *  - the small scripts look around a few times a second;
- *  - Low: two of three cars are parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
- *    misses them. A path has 3 people instead of 8, the others are put away the same way.
+ *  - Low: every second car is parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
+ *    misses them. A path has 5 people instead of 8, the others are put away the same way.
  * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
-enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_KINDS };
+enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_DECAL, K_KINDS };
 static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
 typedef struct { uint64_t o; int kind; } thing_t;
 static int kind_of(uint64_t cls)
@@ -739,6 +739,7 @@ static int kind_of(uint64_t cls)
             !strcmp(b, "BPC_InteractionKey_C") || !strcmp(b, "DynamicHealth_BPC_C")) return K_NEAR;
         if (!strcmp(b, "SkeletalMeshComponent")) return K_MESH;
         if (!strcmp(b, "WidgetComponent")) return K_WIDGET;
+        if (!strcmp(b, "DecalComponent")) return K_DECAL;
         if (!strcmp(b, "BP_ExtendedProgressBar_C")) return K_BAR;
         if (!strcmp(b, "Galvan_GameData_C")) return K_DATA;
         if (!strcmp(b, "Galvan_GameInstance_C")) return K_GAME;
@@ -906,6 +907,47 @@ static int only_when_seen(uint64_t o, int *drivers)
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
 static uint64_t g_lib, g_inst;                            /* Unreal's helper for commands, the game's main object: for fewer_pixels() */
+/* Burnt marks. Heatblast's fire leaves one after the other, and each goes over nearly all of the picture when he stands in them: 112 of
+ * them in 0.3.28's log, twice 56 pictures full of pixels, 16 of the 33 ms that there are. The ones that came last are seen, the others
+ * lie under them: while the graphics chip has much to do, the 12 newest stay. Those that belong to the streets (there when nothing was
+ * burning, or an actor of their own) are never touched. */
+enum { MARKS = 12 };
+static int see_marks(const thing_t *t, int n, int act, call_t *c, int cap)
+{
+    enum { KNOWN = 4096 };
+    static struct { uint64_t o; uint32_t nr; uint8_t gone; } m[KNOWN]; static int nm; static uint32_t nr;
+    char b[128];
+    static uint8_t here[KNOWN];
+    memset(here, 0, sizeof here);
+    for (int i = 0; i < n; i++) {
+        if (t[i].kind != K_DECAL) continue;
+        int j = 0;
+        while (j < nm && m[j].o != t[i].o) j++;
+        if (j == nm) {
+            if (nm == KNOWN) continue;
+            const uint64_t out = g64(t[i].o + 0x20);
+            m[nm].o = t[i].o; m[nm].gone = 0;
+            m[nm++].nr = !act || !strcmp(NM(g64(out + 0x10) + 0x18, b), "DecalActor") ? 0 : ++nr;       /* 0: the street's */
+        }
+        here[j] = 1;
+    }
+    int k = 0;
+    for (int j = 0; j < nm; j++) if (here[j]) { m[k] = m[j]; k++; }     /* (one that is no longer there: its place is free) */
+    nm = k;
+    if (!act) return 0;
+    int seen = 0, nc = 0;
+    for (int j = 0; j < nm; j++) seen += m[j].nr && !m[j].gone;
+    while (seen - nc > MARKS) {
+        int old = -1;
+        for (int j = 0; j < nm; j++) if (m[j].nr && !m[j].gone && (old < 0 || m[j].nr < m[old].nr)) old = j;
+        const uint8_t no = 0;
+        const int was = nc;
+        nc = add_call(c, nc, cap, m[old].o, "SetVisibility", "BoolProperty", &no, 1);
+        if (nc == was) break;
+        m[old].gone = 1;
+    }
+    return nc;
+}
 static void city(int low)
 {
     enum { CAP = 9000, CALLS = 6000, KNOWN = 24000 };
@@ -914,7 +956,7 @@ static void city(int low)
     static uint64_t known[KNOWN], away[600];
     static int nk, cars, worlds, sums[4], weak = -1;
     if (weak < 0) { const char *w = getenv("W64_WEAK"); weak = w && *w == '1'; }       /* "Low-end phone": one car of 6, one person */
-    const int people = weak ? 1 : 3;
+    const int people = weak ? 1 : 5;
     static const float half = 0.5f, quarter = 0.25f, tenth = 0.1f;
     static const uint8_t yes = 1, no = 0;
     uint64_t lib = 0;
@@ -923,17 +965,19 @@ static void city(int low)
     int still = 0, drivers = 0;
     if (nk > KNOWN - 6000) nk = 0;
     if (seen && worlds < 2 && (worlds == 0 || nk > 0)) { worlds++; tell_world(); }
+    see_marks(t, n, 0, NULL, 0);
     for (int i = 0; i < n; i++) {
         const uint64_t o = t[i].o;
+        if (t[i].kind == K_DECAL) continue;
         if (t[i].kind == K_DATA) {
             const uint64_t v = low ? variable(g64(o + 0x10), "MaxAICars") : 0;
-            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = 5; w64_log("[city] at most 15 cars of the other kind -> 5"); }
+            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = weak ? 5 : 8; w64_log("[city] at most 15 cars of the other kind -> %d", weak ? 5 : 8); }
         }
         if (t[i].kind == K_TIMER || is_in(known, nk, o) || nk >= KNOWN) continue;
         known[nk++] = o;
         fresh++;
         switch (t[i].kind) {
-        case K_CAR: if (low && cars++ % (weak ? 6 : 3) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
+        case K_CAR: if (low && cars++ % (weak ? 6 : 2) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
         case K_SKY: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &half, 4); break;
         case K_NEAR: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
         case K_MESH: still += only_when_seen(o, &drivers); break;
@@ -1020,6 +1064,54 @@ static float value_of(const char *name)                   /* what a setting of t
     if (set_parm(fn, p, "VariableName", &str, 16) && run(g_lib, fn, p)) { v = ret_float(fn, p); free(p); }
     return v;
 }
+/* What DXVK counts every 2 s: how busy the graphics chip is, and how many things a picture has. */
+static volatile int g_busy2 = -1, g_draws2;
+void usf_picture_load(int busy, int draws) { g_busy2 = busy; g_draws2 = draws; }
+static int set_to(const char *name, float v)
+{
+    char cmd[90];
+    snprintf(cmd, sizeof cmd, "%s %.2f", name, (double)v);
+    if (!say(cmd)) return 0;
+    const float is = value_of(name);
+    return is > v - 0.02f && is < v + 0.02f;
+}
+/* Too much at once, seen every second:
+ *  - many burnt marks: the older ones go (see_marks). If it is not those, the effects' own marks (Niagara) rest until it is calm.
+ *  - 2000 things and more in a picture instead of 300 to 900 (0.3.31's log: 7208, six million corners, 20 pictures a second): far
+ *    things simpler and sooner out of sight, until there are fewer for a quarter of a minute. */
+static void too_much(void)
+{
+    static thing_t t[9000];
+    static call_t c[400];
+    static uint64_t calm_since, full_since, looked;
+    static float far0, simple0;
+    static int far_on, rest_on, told, tries;
+    const int busy = g_busy2, draws = g_draws2;
+    const uint64_t now = sec_now();
+    const char *e = getenv("W64_COOL");
+    if ((e && *e == '0') || busy < 0 || !g_lib || !g_inst || !alive(g_lib) || !alive(g_inst)) return;
+    if (!far_on && draws >= 2000 && tries < 3) {
+        if (told++ < 2) { walk(t, 1, NULL, 0); tell_world(); }
+        far0 = value_of("r.ViewDistanceScale"); simple0 = value_of("r.StaticMeshLODDistanceScale");
+        if (far0 > 0 && simple0 > 0) {
+            const int ok = set_to("r.ViewDistanceScale", far0 * 0.6f) & set_to("r.StaticMeshLODDistanceScale", simple0 * 2);
+            w64_log("[much] %d things in a picture, GPU %d%% busy: far things simpler%s", draws, busy, ok ? "" : " (not taken)");
+            far_on = 1; tries = ok ? 0 : tries + 1;
+        } else tries++;
+        full_since = now;
+    } else if (far_on) {
+        if (draws >= 1100) full_since = now;
+        if (now - full_since >= 15) { set_to("r.ViewDistanceScale", far0); set_to("r.StaticMeshLODDistanceScale", simple0); far_on = 0; w64_log("[much] %d things: as before", draws); }
+    }
+    if (busy >= 78 && now - looked >= 2) {
+        looked = now;
+        const int n = walk(t, 9000, NULL, 0), nc = see_marks(t, n, 1, c, 400);
+        if (nc && run_many(c, nc)) { for (int i = 0; i < nc; i++) free(c[i].parms); w64_log("[much] GPU %d%% busy: %d older burnt marks put away, the %d newest stay", busy, nc, MARKS); }
+        else if (!nc && !rest_on && busy >= 90 && draws < 2000) { rest_on = set_to("fx.Niagara.DecalRenderer.Enabled", 0) ? 1 : -1; w64_log("[much] GPU %d%% busy: the effects' marks rest%s", busy, rest_on < 0 ? " (not taken)" : ""); }
+    }
+    if (busy >= 70) calm_since = now;
+    if (rest_on > 0 && now - calm_since >= 15) { set_to("fx.Niagara.DecalRenderer.Enabled", 1); rest_on = 0; w64_log("[much] calm: the effects' marks are back"); }
+}
 static void fewer_pixels(void)
 {
     static int base = -1, is, failed;
@@ -1052,6 +1144,7 @@ static void *menu_main(void *u)
     for (int open = 0, turn = 0;; usleep(200000)) {
         if (!(all && *all == '0') && !w64_user32_cursor_shown()) {
             if (turn % 50 == 0) city(low);
+            if (turn % 5 == 2) too_much();
             if (turn++ % 15 == 7) fewer_pixels();
         }
         if (!w64_user32_cursor_shown()) { open = 0; continue; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.32
+
+- Faster when Heatblast uses his fire.
+- Faster when a lot of the city is on the screen.
+- More people and cars in the city.
+- The game rests when you leave the app.
+
 ## v0.3.31
 
 - Less battery use: the screen runs at 60 Hz when the game shows 60 pictures a second.

@@ -436,9 +436,27 @@ static void put_msg(uint64_t p, const qmsg_t *m)
 }
 extern _Atomic int w64_unlock_waiting;
 void w64_unlock_tick(CPU *c);
+/* The app is not on the screen: the game's main thread, which asks for messages once in each picture, stays here when there are none
+ * left. Then nobody has work, where the game went on for nobody before, with half a core or more (mw3-recomp, yassinsolim, GPL-3: the
+ * idea). It stands between two pictures, with nothing half done and no thread waited for. */
+static _Atomic int g_away, g_rests;
+void w64_user32_away(int away, int wait_ms)
+{
+    atomic_store(&g_away, away);
+    for (int i = 0; away && i < wait_ms / 5 && !atomic_load(&g_rests); i++) usleep(5000);
+}
+int w64_user32_rests(void) { return atomic_load(&g_rests); }
+static void rest_while_away(uint32_t my_tid)
+{
+    if (!g_ui_tid || my_tid != g_ui_tid) return;
+    atomic_store(&g_rests, 1);
+    while (atomic_load(&g_away) && !q_has_for(my_tid)) usleep(50000);
+    atomic_store(&g_rests, 0);
+}
 static void PeekMessageW_(CPU *c)
 {
     qmsg_t m;
+    if (atomic_load_explicit(&g_away, memory_order_relaxed)) rest_while_away((uint32_t)w64_thread_id());
     if (atomic_load_explicit(&w64_unlock_waiting, memory_order_relaxed) && g_ui_tid && g_ui_tid == (uint32_t)w64_thread_id()) w64_unlock_tick(c);   /* game_unlock.c */
     if (!q_take(&m, A(1), AU(2), AU(3), (int)(w64_arg(c, 4) & 1))) { void film_tick(void); film_tick(); RET(0); }     /* film.c */
     put_msg(A(0), &m);
