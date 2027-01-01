@@ -1374,11 +1374,11 @@ static void find_trix(uint64_t who)
         for (int k = 0; k < 6 && alive(up); k++) {
             hit |= of_trix(NM(up + 0x18, b)) || (ben && (strstr(b, "MI_BenTennyson") || strstr(b, "M_Hologram")));
             hair |= ben && strstr(b, "MI_Ben_Hair") != NULL;
-            /* his clothes: every other MI_Ben_ material but the face, the skin and the eyes (the jacket, 0.3.34's log) */
+            /* his shirt only, the jacket of 0.3.34's log (not his trousers or shoes); the face for the colours of his eyes */
             if (ben && strstr(b, "MI_Ben_") && !strstr(b, "MI_Ben_Hair")) {
                 if (strcasestr(b, "eye") || strcasestr(b, "iris")) eye = 1;
-                else if (strcasestr(b, "face") || strcasestr(b, "head") || strcasestr(b, "skin") || strcasestr(b, "body_skin")) face = 1;
-                else clothes = 1;
+                else if (strcasestr(b, "face") || strcasestr(b, "head")) face = 1;
+                else if (strcasestr(b, "jacket") || strcasestr(b, "shirt") || strcasestr(b, "top") || strcasestr(b, "torso") || strcasestr(b, "hoodie")) clothes = 1;
             }
             if (tell && !k && ln < 560) ln += snprintf(line + ln, sizeof line - (size_t)ln, "%s%s/%s", ln ? ", " : "", d, b);
             const uint64_t v = variable(g64(up + 0x10), "Parent");
@@ -1420,9 +1420,11 @@ static void find_trix(uint64_t who)
                 NM(a + 48ull * (unsigned)x, b);
                 if (tell) w64_log("[omni] %s slot %d: colour \"%s\" %.2f %.2f %.2f%s", NM(at[i].o + 0x18, d), at[i].slot, b, (double)val.r, (double)val.g, (double)val.b, green ? " (green)" : "");
                 const int eyes_here = strcasestr(b, "eye") || strcasestr(b, "iris") || strcasestr(b, "pupil");
-                if (mine >= 2 && (strcasestr(b, "emiss") || strcasestr(b, "glow"))) continue;   /* his clothes and hair do not start to shine */
+                /* the logo on his shirt: a green colour of it, or one named so (it may glow) */
+                const int logo = mine == 3 && (green || strcasestr(b, "logo") || strcasestr(b, "emblem") || strcasestr(b, "symbol") || strcasestr(b, "stripe") || strcasestr(b, "badge"));
+                if (mine >= 2 && !logo && (strcasestr(b, "emiss") || strcasestr(b, "glow"))) continue;   /* his clothes and hair do not start to shine */
                 if (mine == 5) { if (!eyes_here) continue; }
-                else if (!(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
+                else if (!logo && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
                 g_spot[g_spots].mat = mid; memcpy(g_spot[g_spots].name, e, 8); g_spot[g_spots].was = val;
                 g_spot[g_spots++].second = mine == 5 ? 4 : mine ? mine : !green; found++;
             }

@@ -47,7 +47,7 @@ final class Mods {
         new Mod(2, "omni2", "Second colour", 32, 0, COLOURS),
         new Mod(2, "omnifx", "Omnitrix light", 32, 0, "Still", "Fading", "Rainbow"),
         new Mod(2, "hair", "Ben's hair", 0, 0, "Auto", "Blue", "Green", "Pink", "Purple", "Rainbow", "White"),
-        new Mod(2, "clothes", "Ben's clothes", 32, 0, COLOURS),
+        new Mod(2, "clothes", "Ben's shirt", 32, 0, COLOURS),
         new Mod(2, "eyes", "Ben's eyes", 32, 0, COLOURS),
         new Mod(2, "special", "Special Ben", 32, 0, "Off", "On"),
     };

@@ -2,8 +2,8 @@
 
 ## v0.3.36
 
-- Mod menu: Special Ben, with white hair, red clothes and red eyes, and red eyes for the aliens too.
-- Mod menu: white hair for Ben, and new colours for his clothes and his eyes.
+- Mod menu: Special Ben, with white hair, a red shirt with a red logo and red eyes, and red eyes for the aliens too.
+- Mod menu: white hair for Ben, and new colours for his shirt and his eyes.
 
 ## v0.3.35
 
