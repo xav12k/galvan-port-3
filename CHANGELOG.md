@@ -3,9 +3,14 @@
 ## v0.3.33
 
 - New: MOD MENU in the launcher. Turn it on to get a MOD MENU button in the game.
-- Choose shadows, glow, fog, fire and smoke, trees, sharpness, NPCs and AI cars.
-- Choose the time of day, the weather and the size of your alien, or hide the signs on the screen.
-- Smaller buttons in the launcher, and a button to report a problem.
+- Mod menu: shadows, glow, clouds and fog, fire and smoke, burn marks, trees and grass, sharpness, NPCs and AI cars.
+- Mod menu, new and still being tested: time of day, weather, alien size, and hiding the signs on the screen.
+- Many more people and cars in the city. If the game gets slow, lower them in the MOD MENU.
+- Heat and speed fixes: the picture gets a little smaller when the phone is warm, and fire powers should slow the game down less.
+- The screen runs at 60 Hz when the game shows 60 pictures a second.
+- The game rests when you leave the app.
+- Fixed the picture being too big for the screen with frame generation on.
+- Smaller buttons in the launcher, and a REPORT button.
 
 ## v0.3.32
 
