@@ -39,7 +39,7 @@ public class PadView extends View {
         KEY | 'G', KEY | 'T', KEY | 'L', KEY | '1', KEY | '2', KEY | '3', KEY | '4', KEY | 0x1B };
     private static String bindName(int b) { for (int i = 0; i < BINDS.length; i++) if (BINDS[i] == b) return BIND_NAMES[i]; return "?"; }
 
-    private static final int USE = 0, MINUS = 1, STAR = 2, MENU = 3, LOCK = 4, JUMP = 5, ATTACK = 6, ABILITY = 7, TRANSFORM = 8, DODGE = 9, RUN = 10, PADKEY = 11, ABILITY2 = 12, KEYS = 13, EDIT = 14, CODES = 15, ULTIMATE = 16, GAME = 17, ABILITY3 = 18, ABILITY4 = 19, POWERS = 20;
+    private static final int USE = 0, MINUS = 1, STAR = 2, MENU = 3, LOCK = 4, JUMP = 5, ATTACK = 6, ABILITY = 7, TRANSFORM = 8, DODGE = 9, RUN = 10, PADKEY = 11, ABILITY2 = 12, KEYS = 13, EDIT = 14, CODES = 15, ULTIMATE = 16, GAME = 17, ABILITY3 = 18, ABILITY4 = 19, POWERS = 20, MODS = 21;
     private static final class Btn {
         final String label; final int icon, bind0; final float px, py, pr;      // place in the 1088 x 540 design
         int bind; float cx, cy, r; Shader glass; Path gloss;              // round ones
@@ -51,7 +51,7 @@ public class PadView extends View {
 
     private final Btn[] round = {
         new Btn("USE", USE, Y, 81, 109, 36), new Btn("", MINUS, BACK, 470, 40, 21), new Btn("", STAR, 0, 544, 40, 24), new Btn("", MENU, START, 618, 40, 21),
-        new Btn("", KEYS, 0, 686, 40, 21), new Btn("", EDIT, 0, 754, 40, 21), new Btn("", CODES, 0, 256, 104, 32), new Btn("", GAME, KEY | 'G', 172, 104, 32), new Btn("", POWERS, 0, 340, 104, 32),
+        new Btn("", KEYS, 0, 686, 40, 21), new Btn("", EDIT, 0, 754, 40, 21), new Btn("", CODES, 0, 256, 104, 32), new Btn("", GAME, KEY | 'G', 172, 104, 32), new Btn("", POWERS, 0, 340, 104, 32), new Btn("", MODS, 0, 424, 104, 32),
         new Btn("LOCK ON", LOCK, KEY | 'L', 885, 74, 34), new Btn("JUMP", JUMP, A, 990, 174, 54), new Btn("ATTACK", ATTACK, X, 868, 264, 61),
         new Btn("ATTACK 2", ABILITY, LT, 1007, 295, 44), new Btn("ABILITY 2", ABILITY2, KEY | 'Q', 777, 190, 40),
         new Btn("ABILITY 3", ABILITY3, Y, 700, 236, 34), new Btn("ABILITY 4", ABILITY4, KEY | 'V', 668, 320, 34),
@@ -70,6 +70,7 @@ public class PadView extends View {
     private final RectF toggle = new RectF(), tmp = new RectF();
     private final SharedPreferences prefs;
     private float u, k, reach;
+    private final boolean mods;                                 // switched on in the launcher
     private boolean shown, full, hint;                          // hint: until the first drag, once per install
     private final SparseArray<Btn> owner = new SparseArray<>();
 
@@ -133,9 +134,9 @@ public class PadView extends View {
         refresh();
     }
     /** its place in the row in the corner while a menu is open; 0: it is not there */
-    private static int corner(int icon) { return icon == GAME ? 32 : icon == MENU ? 82 : icon == STAR ? 132 : icon == KEYS ? 182 : icon == CODES ? 232 : icon == POWERS ? 282 : 0; }
+    private static int corner(int icon) { return icon == GAME ? 32 : icon == MENU ? 82 : icon == STAR ? 132 : icon == KEYS ? 182 : icon == CODES ? 232 : icon == POWERS ? 282 : icon == MODS ? 332 : 0; }
     /** not on the screen now */
-    private boolean away(Btn b) { return full ? !b.label.isEmpty() : menu && corner(b.icon) == 0; }
+    private boolean away(Btn b) { return b.icon == MODS && !mods || (full ? !b.label.isEmpty() : menu && corner(b.icon) == 0); }
     private void mouse(int what, MotionEvent e, int i) { WdActivity.nativeMouse(what, e.getX(i) / getWidth(), e.getY(i) / getHeight()); }
 
     /* moving buttons, choosing what they press, choosing the style */
@@ -194,6 +195,7 @@ public class PadView extends View {
         super(c);
         prefs = c.getSharedPreferences(Launcher.PREFS, Context.MODE_PRIVATE);
         hint = !prefs.getBoolean("pad_known", false);
+        mods = Mods.on(c);
         if ("on".equals(touchMode)) shown = true;
         else if ("off".equals(touchMode)) shown = false;
         else shown = !hasHardwareGamepad();
@@ -231,8 +233,8 @@ public class PadView extends View {
         if (menu && !full && corner(b.icon) != 0) { b.r = 22 * k; b.cx = corner(b.icon) * k; b.cy = 34 * k; dress(b); return; }
         float px = b.px, py = b.py, pr = b.pr;
         if (isPad() && b.label.isEmpty()) {                      // (its row at the top is a little larger)
-            px = b.icon == MINUS ? 472 : b.icon == STAR ? 544 : b.icon == MENU ? 616 : b.icon == KEYS ? 682 : b.icon == EDIT ? 742 : b.icon == GAME ? 802 : 402;
-            py = 52; pr = b.icon == KEYS || b.icon == EDIT || b.icon == CODES || b.icon == GAME || b.icon == POWERS ? 23 : 29;
+            px = b.icon == MINUS ? 472 : b.icon == STAR ? 544 : b.icon == MENU ? 616 : b.icon == KEYS ? 682 : b.icon == EDIT ? 742 : b.icon == GAME ? 802 : b.icon == POWERS ? 342 : b.icon == MODS ? 282 : 402;
+            py = 52; pr = b.icon == KEYS || b.icon == EDIT || b.icon == CODES || b.icon == GAME || b.icon == POWERS || b.icon == MODS ? 23 : 29;
         }
         b.r = pr * k * size / 100f * own(b) / 100f;
         b.cx = prefs.getFloat("pad_x_" + b.icon, side(px, w) / w) * w;
@@ -474,6 +476,10 @@ public class PadView extends View {
         case POWERS:                                             // an open lock with a spark in it
             iy = cy; slab(cv, -0.66f, -0.06f, 0.66f, 0.84f, 0.18f); arc(cv, 0.16f, -0.36f, 0.4f, 0.18f, 180, 190); bone(cv, 0.18f, -0.24f, -0.36f, -0.24f, -0.02f);
             break;
+        case MODS:                                               // three sliders
+            iy = cy;
+            for (int i = -1; i < 2; i++) { bone(cv, 0.13f, -0.78f, i * 0.54f, 0.78f, i * 0.54f); dot(cv, i == 0 ? 0.36f : -0.3f - i * 0.14f, i * 0.54f, 0.23f); }
+            break;
         case CODES:                                              // a key
             iy = cy; arc(cv, -0.42f, 0f, 0.34f, 0.18f, 0, 360); bone(cv, 0.18f, -0.08f, 0f, 0.82f, 0f);
             bone(cv, 0.18f, 0.44f, 0f, 0.44f, 0.34f); bone(cv, 0.18f, 0.76f, 0f, 0.76f, 0.42f);
@@ -589,11 +595,12 @@ public class PadView extends View {
         if (look.kind == PadLook.CLEAR) picture(cv, b.icon, b.cx + b.r * 0.03f, b.cy + b.r * 0.04f, b.r * 1.12f, 0xB0000000);     // (a shadow: seen on white too)
         if (look.kind == PadLook.PLASMA && !small) emblem(cv, b.icon, b.cx, b.cy, b.r, down);
         else picture(cv, b.icon, b.cx, b.cy, look.kind == PadLook.CLEAR ? b.r * 1.12f : b.r, c);
-        if (edit && !styles && b.icon != STAR && b.icon != KEYS && b.icon != EDIT && b.icon != CODES && b.icon != POWERS) word(cv, (small ? "" : Words.t(b.label) + ": ") + bindName(b.bind), b.cx, b.cy + b.r * 1.26f, k * 12f, LINE);
+        if (edit && !styles && b.icon != STAR && b.icon != KEYS && b.icon != EDIT && b.icon != CODES && b.icon != POWERS && b.icon != MODS) word(cv, (small ? "" : Words.t(b.label) + ": ") + bindName(b.bind), b.cx, b.cy + b.r * 1.26f, k * 12f, LINE);
         else if (b.icon == EDIT) { if (!isPad()) word(cv, "CUSTOMIZE", b.cx, b.cy + b.r * 1.4f, k * 9.5f, 0xFFF2F2F2); }
         else if (menu && !full && small) { }
         else if (b.icon == GAME) word(cv, "GAME MENU", b.cx, b.cy + b.r * (isPad() ? 1.4f : 1.26f), k * 9.5f, 0xFFF2F2F2);
         else if (b.icon == POWERS) word(cv, "UNLOCK POWERS", b.cx, b.cy + b.r * 1.4f, k * 9.5f, 0xFFF2F2F2);
+        else if (b.icon == MODS) word(cv, "MOD MENU", b.cx, b.cy + b.r * 1.4f, k * 9.5f, 0xFFF2F2F2);
         else if (b.icon == CODES) word(cv, "Cheat codes", b.cx, b.cy + b.r * 1.4f, k * 9.5f, 0xFFF2F2F2);
         else if (!small) word(cv, b.label, b.cx, b.cy + b.r * 1.26f, k * Math.max(9.5f, b.r / k * 0.25f), 0xFFF2F2F2);
     }
@@ -796,7 +803,7 @@ public class PadView extends View {
         } else if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && drag != null) {
             if (dragged) prefs.edit().putFloat("pad_x_" + drag.icon, drag.cx / getWidth()).putFloat("pad_y_" + drag.icon, drag.cy / getHeight()).apply();
             else if (a == MotionEvent.ACTION_UP && drag.icon == EDIT) { edit = false; setAlpha(seen / 100f); }
-            else if (a == MotionEvent.ACTION_UP && drag.icon != KEYS && drag.icon != CODES && drag.icon != POWERS) pick = drag;
+            else if (a == MotionEvent.ACTION_UP && drag.icon != KEYS && drag.icon != CODES && drag.icon != POWERS && drag.icon != MODS) pick = drag;
             drag = null;
         }
         refresh();
@@ -874,6 +881,7 @@ public class PadView extends View {
                 if (h.icon == EDIT) { holdStar.run(); return true; }
                 if (h.icon == CODES && getContext() instanceof WdActivity) ((WdActivity) getContext()).codes();
                 if (h.icon == POWERS && getContext() instanceof WdActivity) ((WdActivity) getContext()).powers();
+                if (h.icon == MODS && getContext() instanceof WdActivity) ((WdActivity) getContext()).modMenu();
                 if (h.icon == KEYS && getContext() instanceof WdActivity) ((WdActivity) getContext()).typing();
                 if ((h.bind & KEY) != 0 && !isDown(h)) WdActivity.nativeKey(h.bind & 0xFF, false);
             }

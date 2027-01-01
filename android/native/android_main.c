@@ -462,6 +462,15 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeType(JNIEn
 }
 
 /* game_unlock.c: the game's own command "Unlock All" */
+void w64_mods(const char *lines);                         /* game_unlock.c */
+int w64_mods_bad(void);
+JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeMods(JNIEnv *env, jclass cls, jstring lines)
+{
+    (void)cls;
+    const char *s = (*env)->GetStringUTFChars(env, lines, NULL);
+    if (s) { w64_mods(s); (*env)->ReleaseStringUTFChars(env, lines, s); }
+}
+JNIEXPORT jint JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeModsBad(JNIEnv *env, jclass cls) { (void)env; (void)cls; return w64_mods_bad(); }
 void w64_unlock_start(int others);
 void w64_unlock_state(int out[3]);
 void w64_crystals_start(void);

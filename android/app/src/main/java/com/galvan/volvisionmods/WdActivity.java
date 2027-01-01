@@ -149,7 +149,7 @@ public class WdActivity extends SDLActivity {
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
     /** @return the percent of the width and height that the game draws */
-    static int writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
+    static int writeEngineIni(android.content.Context c, File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
         /* 0.3.24: a tenth fewer pixels than before (the graphics chip at its highest clock for minutes made the phone hot, 0.3.22's
          * log); FSR 1's sharpening on the way to the screen (W64_SHARP, gfx/dxvk/prepare.py) gives the edges back. */
@@ -235,6 +235,7 @@ public class WdActivity extends SDLActivity {
         for (String[] list : new String[][] { all, low ? lighter : null, mali != Gpu.NOT_MALI ? onMali : null, mali == Gpu.WEAK ? onSmall : null, weakest ? least : null }) {
             if (list != null) for (String v : list) set.put(v.substring(0, v.indexOf('=')), v);
         }
+        scale = Mods.over(c, set, scale);                         // the mod menu's choices win
         for (String v : set.values()) b.append(v).append("\r\n");
         b.append("\r\n[Core.System]\r\nHangDuration=0.0\r\n");        /* the game rests while the app is away: that is no hang */
         b.append("\r\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\r\nDefaultGraphicsRHI=DefaultGraphicsRHI_DX11\r\n" + (low ? "AudioMaxChannels=" + (weakest ? 12 : 20) + "\r\n" : ""));
@@ -259,6 +260,21 @@ public class WdActivity extends SDLActivity {
     static native void nativeLook(float dx, float dy);
     static native void nativeKey(int vk, boolean down);
     static native void nativeType(String text);
+    static native void nativeMods(String lines);                   // Mods.lines
+    static native int nativeModsBad();
+    boolean hud = true;                                            // the game's own signs on the screen
+    private ModPanel modPanel;
+    void sendMods() { nativeMods(Mods.lines(this, hud)); }
+    /** the button MOD MENU: opens the panel, or closes it */
+    void modMenu() {
+        if (mLayout == null) return;
+        if (modPanel != null) { mLayout.removeView(modPanel); modPanel = null; if (mSurface != null) mSurface.requestFocus(); return; }
+        modPanel = new ModPanel(this, this::modMenu);
+        int w = Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+        RelativeLayout.LayoutParams p = new RelativeLayout.LayoutParams(Math.min(w / 2, Math.round(340 * getResources().getDisplayMetrics().density)), ViewGroup.LayoutParams.MATCH_PARENT);
+        p.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
+        mLayout.addView(modPanel, p);
+    }
     static native int[] nativeUnlock(int what);             // what: 0 only tell, 1 unlock, 2 the others too. game_unlock.c: { 0 nothing 1 at work 2 done 3 not in the game yet 4 did not work, unlocked, all }
 
     /* ---- typing: a bar at the top for the game's own text boxes (its console opens with Z) ---- */
@@ -530,8 +546,9 @@ public class WdActivity extends SDLActivity {
             nativeSetenv("W64_LOOK_STEPS", "1");              /* a black picture: the log tells which step turned black (hp_look.cpp) */
             nativeSetenv("DXVK_ASYNC", "0");                  /* no step is left out while its program is still being made */
         }
-        nativeSetenv("W64_SCALE", String.valueOf(writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak)));
+        nativeSetenv("W64_SCALE", String.valueOf(writeEngineIni(this, new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak)));
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
+        sendMods();
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
         String args = "-dx11 -nosplash -nomoviestartup";
         nativeSetenv("W64_ARGS", args);

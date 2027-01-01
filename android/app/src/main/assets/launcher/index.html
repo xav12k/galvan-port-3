@@ -14,17 +14,17 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:Fir
 #vig{position:fixed;inset:0;background:linear-gradient(90deg,#010801cc 0,#01080166 24%,transparent 36%,transparent 64%,#01080166 76%,#010801cc 100%),linear-gradient(transparent 82%,#010801e6)}
 #ver2{right:26px;top:16px;font:700 12px Fira;letter-spacing:4px;color:#c8ff9e;text-shadow:0 1px 6px #000}
 #tabs{inset:0}
-.tab{position:absolute;width:300px;height:104px;transition:transform .18s;filter:drop-shadow(0 6px 14px #000c)}
-.tab:nth-child(-n+3){left:20px;animation:inl .5s cubic-bezier(.2,1.2,.4,1) both}.tab:nth-child(n+4){right:20px;animation:inr .5s cubic-bezier(.2,1.2,.4,1) both}
-.tab:nth-child(3n+1){top:62px}.tab:nth-child(3n+2){top:190px;animation-delay:.08s}.tab:nth-child(3n){top:318px;animation-delay:.16s}
+.tab{position:absolute;width:252px;height:82px;transition:transform .18s;filter:drop-shadow(0 6px 14px #000c)}
+.tab:nth-child(-n+4){left:20px;animation:inl .5s cubic-bezier(.2,1.2,.4,1) both}.tab:nth-child(n+5){right:20px;animation:inr .5s cubic-bezier(.2,1.2,.4,1) both}
+.tab:nth-child(4n+1){top:62px}.tab:nth-child(4n+2){top:160px;animation-delay:.06s}.tab:nth-child(4n+3){top:258px;animation-delay:.12s}.tab:nth-child(4n){top:356px;animation-delay:.18s}
 @keyframes inl{from{transform:translateX(-340px)}}@keyframes inr{from{transform:translateX(340px)}}
-.tab .in{position:absolute;inset:0;background:linear-gradient(100deg,#0b2a10f2,#0f4a18e6);display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 34px 0 26px;clip-path:polygon(0 0,calc(100% - 34px) 0,100% 50%,calc(100% - 34px) 100%,0 100%)}
-.tab .in::before{content:"";position:absolute;left:0;top:0;bottom:0;width:7px;background:#7dff3a}
-.tab:nth-child(n+4) .in{align-items:flex-end;padding:0 26px 0 34px;clip-path:polygon(34px 0,100% 0,100% 100%,34px 100%,0 50%);background:linear-gradient(260deg,#0b2a10f2,#0f4a18e6)}
-.tab:nth-child(n+4) .in::before{left:auto;right:0}
-.tab b{font:400 29px Anton;letter-spacing:2px;white-space:nowrap}.tab i{font:500 13px Fira;letter-spacing:1px;font-style:normal;color:#b9f5a8;white-space:nowrap}
-.tab.sel{transform:translateX(16px)}.tab.sel:nth-child(n+4){transform:translateX(-16px)}
-.tab.sel .in{background:linear-gradient(100deg,#e4ff5a,#7dff3a);color:#052408}.tab.sel:nth-child(n+4) .in{background:linear-gradient(260deg,#e4ff5a,#7dff3a)}
+.tab .in{position:absolute;inset:0;background:linear-gradient(100deg,#0b2a10f2,#0f4a18e6);display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 28px 0 22px;clip-path:polygon(0 0,calc(100% - 27px) 0,100% 50%,calc(100% - 27px) 100%,0 100%)}
+.tab .in::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#7dff3a}
+.tab:nth-child(n+5) .in{align-items:flex-end;padding:0 22px 0 28px;clip-path:polygon(27px 0,100% 0,100% 100%,27px 100%,0 50%);background:linear-gradient(260deg,#0b2a10f2,#0f4a18e6)}
+.tab:nth-child(n+5) .in::before{left:auto;right:0}
+.tab b{font:400 23px Anton;letter-spacing:2px;white-space:nowrap}.tab i{font:500 12px Fira;letter-spacing:1px;font-style:normal;color:#b9f5a8;white-space:nowrap}
+.tab.sel{transform:translateX(16px)}.tab.sel:nth-child(n+5){transform:translateX(-16px)}
+.tab.sel .in{background:linear-gradient(100deg,#e4ff5a,#7dff3a);color:#052408}.tab.sel:nth-child(n+5) .in{background:linear-gradient(260deg,#e4ff5a,#7dff3a)}
 .tab.sel i{color:#0d4714}.tab.sel .in::before{background:#fff}
 .tab.sel .in::after{content:"";position:absolute;top:0;bottom:0;width:46px;left:-80px;background:linear-gradient(90deg,transparent,#ffffffa0,transparent);transform:skewX(-20deg);animation:sweep 2.4s ease-in-out .6s infinite}
 @keyframes sweep{to{left:130%}}
@@ -44,7 +44,7 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:Fir
 #hint{font:500 11px Fira;letter-spacing:2px;color:#a8e0b0;margin-top:6px;text-align:center}
 /* Arabic and Hindi letters join: no space between them, and more height (their font is the phone's) */
 .joined *{letter-spacing:0!important}
-.joined .tab b,.joined #panel h2,.joined #card h3,.joined #stub i,.joined #updbtn div{font-family:sans-serif;font-weight:800}.joined .tab b{font-size:26px}
+.joined .tab b,.joined #panel h2,.joined #card h3,.joined #stub i,.joined #updbtn div{font-family:sans-serif;font-weight:800}.joined .tab b{font-size:21px}
 .joined #stub i{font-size:20px}
 .rtl #panel,.rtl #card,.rtl #stub,.rtl #msg,.rtl .tab b,.rtl .tab i,.rtl #ft span{direction:rtl}
 .rtl #news p{padding:4px 20px 4px 0}.rtl #news p::before{left:auto;right:3px}
@@ -68,6 +68,26 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:Fir
 #updbtn{display:flex;gap:12px;margin-top:12px}
 #updbtn div{flex:1;height:50px;text-align:center;font:400 20px/48px Anton;letter-spacing:2px;border:2px solid #7dff3a}
 #updbtn div.sel{background:linear-gradient(#e4ff5a,#7dff3a);color:#052408}
+/* the mod menu: the graphics on two columns, the city on the third */
+#mod{inset:-300px;display:none;align-items:center;justify-content:center;z-index:5;background:#010801c0}
+#mp{width:984px;background:linear-gradient(160deg,#0f3d17f5,#041507fa);padding:16px 24px 14px;clip-path:polygon(26px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 26px);animation:pop .2s ease-out both}
+#mt{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+#mt h2{font:400 27px Anton;letter-spacing:3px;color:#e4ff5a;margin-left:14px}
+#msw{display:flex;align-items:center;gap:10px;height:38px;padding:0 14px;border:2px solid #ffffff3a;font:700 14px Fira;letter-spacing:2px}
+#msw u{width:44px;height:22px;background:#ffffff2e;position:relative;text-decoration:none}#msw u::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;background:#fff;transition:left .15s}
+#msw.on{border-color:#7dff3a}#msw.on u{background:#4fbf1f}#msw.on u::after{left:25px}#msw.foc,.mq.foc{outline:2px solid #fff;outline-offset:2px}
+#mqs{margin-left:auto;display:flex;gap:8px}.mq{height:38px;padding:0 15px;font:400 15px/35px Anton;letter-spacing:1.5px;border:2px solid #7dff3a88;color:#dfffd0}.mq.sel{background:#7dff3a;color:#052408}
+#mg{display:grid;grid-template-columns:2fr 1fr;gap:0 18px;transition:opacity .15s}#mod.off #mg,#mod.off #mqs{opacity:.34;pointer-events:none}
+#mg h4{font:700 12px Fira;letter-spacing:2px;color:#9fe08c;margin:0 0 7px}
+#mgl{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}#mgr{display:grid;gap:8px}
+.mo{height:50px;display:flex;align-items:center;background:#ffffff14;border:2px solid transparent;font:700 14px Fira}
+#mgl .mo{height:64.5px}
+.mo span{flex:1;min-width:0;padding:0 4px 0 12px;line-height:1.15}.mo em{width:86px;flex:none;text-align:center;font-style:normal;color:#a5d897;line-height:1.1}.mo.own em{color:#e4ff5a}.mo.bad em{color:#ffb08a;font-size:12px}
+.mo s{width:34px;height:100%;flex:none;text-decoration:none;text-align:center;font:400 24px Anton;display:flex;align-items:center;justify-content:center;color:#7dff3a}
+.mo.foc{border-color:#fff}
+#mn{font:500 13px Fira;color:#bfeeb0;text-align:center;margin-top:11px;min-height:17px}
+#mc{width:38px;height:38px;border:2px solid #7dff3a88;text-align:center;font:700 17px/34px Fira}
+.joined #mt h2,.joined .mq{font-family:sans-serif;font-weight:800}.rtl #mp{direction:rtl}.rtl #mqs{margin-left:0;margin-right:auto}
 /* Report a problem */
 #rep{inset:-300px;display:none;align-items:center;justify-content:center;z-index:9;background:#010801d0}
 #rp{width:720px;background:linear-gradient(160deg,#0f3d17f8,#041507fc);padding:20px 28px 22px;clip-path:polygon(26px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 26px);animation:pop .2s ease-out both}
@@ -98,6 +118,8 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:Fir
 <div id="tabs" class="a"></div>
 <div id="ft" class="a"><span data-t>ANDROID PORT MADE BY SHADOW XAVIER</span><span id="stat">DATA — · — · —</span><span data-t>Ⓐ SELECT · Ⓑ BACK</span></div>
 <div id="panelwrap" class="a"><div id="panel"><h2 id="ph"></h2><div id="rows"></div><div id="hint" data-t>TAP A ROW · Ⓑ CLOSE</div></div></div>
+<div id="mod" class="a"><div id="mp"><div id="mt"><h2 data-t>MOD MENU</h2><div id="msw"><u></u><span></span></div><div id="mqs"></div><div id="mc">✕</div></div>
+<div id="mg"><div><h4 data-t>GRAPHICS</h4><div id="mgl"></div></div><div><h4 data-t>CITY AND FUN</h4><div id="mgr"></div></div></div><div id="mn"></div></div></div>
 <div id="rep" class="a"><div id="rp"><h2 id="rh" data-t>REPORT A PROBLEM</h2>
 <div id="rform"><div class="rf" id="rf1"><b data-t>Processor</b><input id="rcpu" maxlength="120"></div>
 <div class="rf" id="rf2"><b data-t>Log</b><span id="rlog"></span></div>
@@ -115,17 +137,17 @@ try{W=JSON.parse(Android.words())}catch(e){}
 function t(s){return W[s]||(/^\d+ (→ \d+|MB|FPS)$/.test(s)?'\u2066'+s+'\u2069':s)}
 document.querySelectorAll('[data-t]').forEach(function(e){e.textContent=t(e.textContent)});
 var S={weak:"Off",memory:"",lang:"auto",speak:"en",meter:"Off",fg:"Off",found:false,res:"",preset:"",fps:"",touch:"",driver:"",ver:"",cache:"",path:""};
-var MENU=[["PLAY","Start the game"],["GAME FILES","Auto detect"],["GRAPHICS","Resolution · FPS"],["CONTROLS","Touch · Gamepad"],["LOGS","Share log"],["UPDATES","Check · What's new"]];
+var MENU=[["PLAY","Start the game"],["MOD MENU","Effects · NPCs · Cars"],["GRAPHICS","Resolution · FPS"],["GAME FILES","Auto detect"],["CONTROLS","Touch · Gamepad"],["LOGS","Share log"],["REPORT","Report a problem"],["UPDATES","Check · What's new"]];
 var sel=0,panel=null,prow=0,busy=false;
 var tabs=document.getElementById('tabs');
 MENU.forEach(function(m,i){var d=document.createElement('div');d.className='tab';d.innerHTML='<div class="in"><b>'+t(m[0])+'</b><i>'+t(m[1])+'</i></div>';
- d.addEventListener('click',function(){if(panel)return;sel=i;render();act(i)});tabs.appendChild(d)});
+ d.addEventListener('click',function(){if(panel||M)return;sel=i;render();act(i)});tabs.appendChild(d)});
 function $(i){return document.getElementById(i)}
 function render(){var c=tabs.children;for(var i=0;i<c.length;i++)c[i].classList.toggle('sel',i==sel);
  var L=S.speak||'en';document.documentElement.lang=L;document.body.className=L=='ar'||L=='fa'?'joined rtl':L=='hi'||L=='ta'||L=='pa'||L=='ru'?'joined':'';
  $('lang').lastChild.textContent=LANGS.filter(function(x){return x[0]==L})[0][1];
  $('stat').textContent=t('DATA')+' '+t(S.found?'FOUND ✓':'NOT FOUND')+' · '+t(S.res)+' · '+t(S.fps);$('ver').textContent=S.ver||'';
- if(panel)drawPanel()}
+ if(panel)drawPanel();if(M)drawM()}
 function setState(o){for(var k in o)S[k]=o[k];render()}
 function onStatus(s){$('msg').textContent=s}
 function onBusy(b){busy=b;$('prog').style.display=b?'block':'none';$('cancel').style.display=b?'block':'none'}
@@ -148,8 +170,26 @@ function drawPanel(){$('panel').className=panel==PANELS.lang?'two':'';$('ph').te
  for(var i=0;i<rs.length;i++)(function(i){rs[i].addEventListener('click',function(){prow=i;var f=panel.rows()[i][2];if(f)f();if(panel)drawPanel()})})(i)}
 function act(i){
  if(i==0){if(S.found&&!busy)Android.play();else if(S.found)onStatus(t("Please wait…"));else if(!busy)Android.findGame()}
- else if(i==1)openP('files');else if(i==2)openP('gfx');else if(i==3)openP('ctl');else if(i==4)openP('logs');else if(i==5)openP('upd')}
-$('lang').addEventListener('click',function(){if(!panel&&!U&&!R)openP('lang')});
+ else if(i==1)openM();else if(i==2)openP('gfx');else if(i==3)openP('files');else if(i==4)openP('ctl');else if(i==5)openP('logs');else if(i==6)openR();else if(i==7)openP('upd')}
+$('lang').addEventListener('click',function(){if(!panel&&!U&&!R&&!M)openP('lang')});
+/* the mod menu. M: null, or the place of the gamepad: 0 the switch, 1 the three quick ones, then the choices */
+var M=null,QUICK=['MAX FPS','BALANCED','BEST LOOK'];
+function openM(){M={at:0};$('mod').style.display='flex';drawM()}
+function closeM(){M=null;$('mod').style.display='none'}
+function modTo(k,n){try{setState(JSON.parse(Android.mod(k,n)))}catch(e){}}
+function drawM(){var s=S.mods;if(!s)return;$('mod').classList.toggle('off',!s.on);$('msw').className=(s.on?'on':'')+(M.at==0?' foc':'');$('msw').lastChild.textContent=t(s.on?'On':'Off').toLocaleUpperCase(S.speak||'en');
+ $('mqs').innerHTML='';QUICK.forEach(function(q,i){var d=document.createElement('div');d.className='mq'+(s.quick==i?' sel':'')+(M.at==1&&s.quick<0&&i==1?' foc':'');d.textContent=t(q);d.addEventListener('click',function(){M.at=1;modTo('quick',i)});$('mqs').appendChild(d)});
+ $('mgl').innerHTML=$('mgr').innerHTML='';
+ s.all.forEach(function(m,i){var d=document.createElement('div');d.className='mo'+(m.i?' own':'')+(m.bad?' bad':'')+(M.at==i+2?' foc':'');
+  d.innerHTML='<s>‹</s><span></span><em></em><s>›</s>';d.children[1].textContent=t(m.l);d.children[2].textContent=t(m.bad?'does not work here':m.v);
+  d.firstChild.addEventListener('click',function(e){e.stopPropagation();M.at=i+2;modTo(m.k,-1)});d.addEventListener('click',function(){M.at=i+2;modTo(m.k,1)});
+  $(i<8?'mgl':'mgr').appendChild(d)});
+ $('mn').textContent=t(!s.on?'Turn it on to get the MOD MENU button in the game':s.quick==2?'BEST LOOK makes the phone hot and can be slow':'Your choices start when you press PLAY. In the game: the MOD MENU button')}
+function navM(k){var s=S.mods,n=s&&s.on?s.all.length+2:1;if(k=='back'){closeM();return}
+ if(k=='up')M.at=(M.at+n-1)%n;else if(k=='down')M.at=(M.at+1)%n;
+ else if(M.at==0)modTo('on',0);else if(M.at==1)modTo('quick',((s.quick<0?1:s.quick)+(k=='left'?2:1))%3);else modTo(s.all[M.at-2].k,k=='left'?-1:1);
+ if(M)drawM()}
+$('msw').addEventListener('click',function(){M.at=0;modTo('on',0)});$('mc').addEventListener('click',closeM);
 /* the update pop-up. U: null, or {mode, version, notes, size, sel, busy} */
 var U=null;
 function md(s0){var h='';String(s0).split(/\r?\n/).forEach(function(l){l=l.trim();if(!l)return;
@@ -195,13 +235,14 @@ function nav(k){
  if(R){if(k=='back')closeR();return}
  if(U){if(U.busy)return;var ub=ubtns();if(k=='left'||k=='right')U.sel=(U.sel+1)%ub.length;else if(k=='up'||k=='down')$('news').scrollTop+=k=='up'?-60:60;
   else if(k=='enter'){ub[U.sel][1]();return}else if(k=='back'){ub[ub.length-1][1]();return}drawU();return}
+ if(M){navM(k);return}
  if(panel){var n=panel.rows().length;
   if(k=='up')prow=(prow+n-1)%n;else if(k=='down')prow=(prow+1)%n;else if(k=='back'){closeP();return}
   else if(k=='enter'||k=='right'||k=='left'){var f=panel.rows()[prow][2];if(f)f()}
   if(panel)drawPanel();return}
- if(k=='left'||k=='right')sel=(sel+3)%6;else if(k=='up')sel=sel-sel%3+(sel%3+2)%3;else if(k=='down')sel=sel-sel%3+(sel%3+1)%3;else if(k=='enter')act(sel);else if(k=='back'){Android.quit();return}
+ if(k=='left'||k=='right')sel=(sel+4)%8;else if(k=='up')sel=sel-sel%4+(sel%4+3)%4;else if(k=='down')sel=sel-sel%4+(sel%4+1)%4;else if(k=='enter')act(sel);else if(k=='back'){Android.quit();return}
  render()}
-function onBack(){if(R){closeR();return false}if(U){if(!U.busy){var ub=ubtns();ub[ub.length-1][1]()}return false}if(panel){closeP();return false}return true}
+function onBack(){if(R){closeR();return false}if(U){if(!U.busy){var ub=ubtns();ub[ub.length-1][1]()}return false}if(M){closeM();return false}if(panel){closeP();return false}return true}
 document.addEventListener('keydown',function(e){var m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',Enter:'enter',Escape:'back'}[e.key];if(m){if(R&&m!='back')return;nav(m);e.preventDefault()}});
 (function(){var st=$('stage');window.refit=function(){var s=Math.min(innerWidth/1088,innerHeight/540);
  st.style.left=((innerWidth-1088*s)/2)+'px';st.style.top=((innerHeight-540*s)/2)+'px';st.style.transform='scale('+s+')'}})();

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.33
+
+- New: MOD MENU in the launcher. Turn it on to get a MOD MENU button in the game.
+- Choose shadows, glow, fog, fire and smoke, trees, sharpness, NPCs and AI cars.
+- Choose the time of day, the weather and the size of your alien, or hide the signs on the screen.
+- Smaller buttons in the launcher, and a button to report a problem.
+
 ## v0.3.32
 
 - Faster when Heatblast uses his fire.

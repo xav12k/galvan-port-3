@@ -720,7 +720,7 @@ static int find_pictures(void)
  *  - Low: one of three cars ("Low-end phone": five of six) is parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
  *    misses them. "Low-end phone" has 3 people on a path instead of 8, the others are put away the same way.
  * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
-enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_DECAL, K_KINDS };
+enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_DECAL, K_DAY, K_WEATHER, K_WKIND, K_PLAYER, K_UI, K_KINDS };     /* (from K_DECAL on: not things of the streets) */
 static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
 typedef struct { uint64_t o; int kind; } thing_t;
 static int kind_of(uint64_t cls)
@@ -740,6 +740,11 @@ static int kind_of(uint64_t cls)
         if (!strcmp(b, "SkeletalMeshComponent")) return K_MESH;
         if (!strcmp(b, "WidgetComponent")) return K_WIDGET;
         if (!strcmp(b, "DecalComponent")) return K_DECAL;
+        if (!strcmp(b, "GALVAN_UltraDynamicSky_C") || !strcmp(b, "Ultra_Dynamic_Sky_C")) return K_DAY;
+        if (!strcmp(b, "GALVAN_UltraDynamicWeather_C") || !strcmp(b, "Ultra_Dynamic_Weather_C")) return K_WEATHER;
+        if (!strcmp(b, "UDS_Weather_Settings_C")) return K_WKIND;
+        if (!strcmp(b, "GALVAN_PlayerController_C")) return K_PLAYER;
+        if (!strcmp(b, "UserWidget")) return K_UI;
         if (!strcmp(b, "BP_ExtendedProgressBar_C")) return K_BAR;
         if (!strcmp(b, "Galvan_GameData_C")) return K_DATA;
         if (!strcmp(b, "Galvan_GameInstance_C")) return K_GAME;
@@ -747,6 +752,7 @@ static int kind_of(uint64_t cls)
     }
     return K_NONE;
 }
+static uint64_t g_lib, g_inst;                            /* Unreal's helper for commands, the game's main object */
 /* every object that is one of those, and with "of": every component of these actors. A thousand at a time. */
 static int walk(thing_t *to, int cap, const uint64_t *of, int ofs)
 {
@@ -782,6 +788,7 @@ static int walk(thing_t *to, int cap, const uint64_t *of, int ofs)
                 if (!g_cls[q].cls) { g_cls[q].kind = (uint8_t)kind_of(h[j].cls); g_cls[q].cls = h[j].cls; }
                 g_cls[q].n++;
                 if (of) { for (int k = 0; k < ofs; k++) if (h[j].outer == of[k] && n < cap) { to[n++] = (thing_t){ item[j].o, 0 }; break; } }
+                else if (g_cls[q].kind == K_UI && h[j].outer != g_inst) { }              /* (only whole screens, not the parts of one) */
                 else if (g_cls[q].kind != K_NONE && n < cap) to[n++] = (thing_t){ item[j].o, g_cls[q].kind };
             }
             at += good;
@@ -906,12 +913,54 @@ static int only_when_seen(uint64_t o, int *drivers)
     return 1;
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
-static uint64_t g_lib, g_inst;                            /* Unreal's helper for commands, the game's main object: for fewer_pixels() */
+/* ------------------------------------------------------------------ the mod menu: what the player chose (Mods.java) */
+static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud; } M = { 0, -1, -1, 12, -1, 0, 100, 1 };
+static pthread_mutex_t g_mod_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { char name[56]; float v, is; } g_cv[48];   /* the engine's settings: wanted, and what the game has */
+static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of day, 2 weather, 4 size, 8 HUD, 16 a setting: did not work here */
+/* "name value" in each line. The first time it is what the game starts with. */
+void w64_mods(const char *s)
+{
+    static int again;
+    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud" };
+    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud };
+    pthread_mutex_lock(&g_mod_mu);
+    while (s && *s) {
+        char n[56]; float v;
+        if (sscanf(s, "%55s %f", n, &v) == 2) {
+            int i = 0;
+            if (n[0] == '@') { for (; i < 8; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; }
+            else {
+                while (i < g_cvs && strcmp(g_cv[i].name, n)) i++;
+                if (i == g_cvs && g_cvs < 48) { strcpy(g_cv[g_cvs].name, n); g_cv[g_cvs++].is = v; }
+                if (i < g_cvs) { g_cv[i].v = v; if (!again) g_cv[i].is = v; }
+            }
+        }
+        s = strchr(s, '\n');
+        if (s) s++;
+    }
+    again = 1;
+    g_bad = 0; g_mod_new++;
+    pthread_mutex_unlock(&g_mod_mu);
+}
+int w64_mods_bad(void) { return g_bad; }
+static uint64_t g_day, g_weather, g_player, g_ui[96], g_wkind[40]; static int g_uis, g_wkinds;
+static void see_players_things(const thing_t *t, int n)
+{
+    g_uis = g_wkinds = 0; g_day = g_weather = g_player = 0;
+    for (int i = 0; i < n; i++) switch (t[i].kind) {
+        case K_DAY: g_day = t[i].o; break;
+        case K_WEATHER: g_weather = t[i].o; break;
+        case K_PLAYER: g_player = t[i].o; break;
+        case K_WKIND: if (g_wkinds < 40) g_wkind[g_wkinds++] = t[i].o; break;
+        case K_UI: if (g_uis < 96) g_ui[g_uis++] = t[i].o; break;
+        default: break;
+    }
+}
 /* Burnt marks. Heatblast's fire leaves one after the other, and each goes over nearly all of the picture when he stands in them: 112 of
  * them in 0.3.28's log, twice 56 pictures full of pixels, 16 of the 33 ms that there are. The ones that came last are seen, the others
  * lie under them: while the graphics chip has much to do, the 12 newest stay. Those that belong to the streets (there when nothing was
  * burning, or an actor of their own) are never touched. */
-enum { MARKS = 12 };
 static int see_marks(const thing_t *t, int n, int act, call_t *c, int cap)
 {
     enum { KNOWN = 4096 };
@@ -937,7 +986,7 @@ static int see_marks(const thing_t *t, int n, int act, call_t *c, int cap)
     if (!act) return 0;
     int seen = 0, nc = 0;
     for (int j = 0; j < nm; j++) seen += m[j].nr && !m[j].gone;
-    while (seen - nc > MARKS) {
+    while (seen - nc > M.marks) {
         int old = -1;
         for (int j = 0; j < nm; j++) if (m[j].nr && !m[j].gone && (old < 0 || m[j].nr < m[old].nr)) old = j;
         const uint8_t no = 0;
@@ -954,9 +1003,12 @@ static void city(int low)
     static thing_t t[CAP], part[CAP];
     static call_t c[CALLS];
     static uint64_t known[KNOWN], away[600];
-    static int nk, cars, worlds, sums[4], weak = -1;
+    static int nk, worlds, sums[4], weak = -1;
     if (weak < 0) { const char *w = getenv("W64_WEAK"); weak = w && *w == '1'; }       /* "Low-end phone": one car of 6, three people a path */
-    const int people = weak ? 3 : 8;
+    const int people = M.npc >= 0 ? M.npc : weak ? 3 : 8, drive = M.cars >= 0 ? M.cars : weak ? 17 : low ? 67 : 100;    /* drive: of a hundred cars */
+    static int people0 = -1, drive0 = -1;
+    if ((people0 >= 0 && people < people0) || (drive0 >= 0 && drive < drive0)) { nk = 0; sums[0] = sums[1] = 0; }        /* fewer, from the mod menu: looked at again. (More: with the next start.) */
+    people0 = people0 < 0 || people < people0 ? people : people0; drive0 = drive0 < 0 || drive < drive0 ? drive : drive0;
     static const float half = 0.5f, quarter = 0.25f, tenth = 0.1f;
     static const uint8_t yes = 1, no = 0;
     uint64_t lib = 0;
@@ -966,18 +1018,19 @@ static void city(int low)
     if (nk > KNOWN - 6000) nk = 0;
     if (seen && worlds < 2 && (worlds == 0 || nk > 0)) { worlds++; tell_world(); }
     see_marks(t, n, 0, NULL, 0);
+    see_players_things(t, n);
     for (int i = 0; i < n; i++) {
         const uint64_t o = t[i].o;
-        if (t[i].kind == K_DECAL) continue;
+        if (t[i].kind >= K_DECAL) continue;
         if (t[i].kind == K_DATA) {
-            const uint64_t v = low ? variable(g64(o + 0x10), "MaxAICars") : 0;
-            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = weak ? 5 : 12; w64_log("[city] at most 15 cars of the other kind -> %d", weak ? 5 : 12); }
+            const uint64_t v = drive < 100 ? variable(g64(o + 0x10), "MaxAICars") : 0;
+            if (v && g32(o + g32(v + 0x44)) == 15 && !is_in(known, nk, o)) { *(uint32_t *)(uintptr_t)(o + g32(v + 0x44)) = (uint32_t)((15 * drive + 50) / 100); w64_log("[city] at most 15 cars of the other kind -> %d", (15 * drive + 50) / 100); }
         }
         if (t[i].kind == K_TIMER || is_in(known, nk, o) || nk >= KNOWN) continue;
         known[nk++] = o;
         fresh++;
         switch (t[i].kind) {
-        case K_CAR: if (low && (weak ? cars++ % 6 != 0 : cars++ % 3 == 2) && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
+        case K_CAR: if ((uint32_t)(o >> 4) * 2654435761u / 42949673u >= (uint32_t)drive && na < 600) { away[na++] = o; sums[0]++; } else sums[1]++; break;
         case K_SKY: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &half, 4); break;
         case K_NEAR: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
         case K_MESH: still += only_when_seen(o, &drivers); break;
@@ -986,7 +1039,7 @@ static void city(int low)
         case K_OBSTACLE: nc = add_call(c, nc, CALLS, o, "SetComponentTickInterval", "FloatProperty", &quarter, 4); break;
         case K_CROWD: {
             const uint64_t k = g64(o + 0x10), all = variable(k, "TotalSpawns"), list = variable(k, "NPCList");
-            if (!low || !all || !list) break;
+            if (people >= 8 || !all || !list) break;
             const uint64_t at = o + g32(list + 0x44), d = g64(at);
             const int have = (int)g32(at + 8);
             if ((int)g32(o + g32(all + 0x44)) > people) *(uint32_t *)(uintptr_t)(o + g32(all + 0x44)) = (uint32_t)people;
@@ -1106,20 +1159,21 @@ static void too_much(void)
     if (busy >= 78 && now - looked >= 2) {
         looked = now;
         const int n = walk(t, 9000, NULL, 0), nc = see_marks(t, n, 1, c, 400);
-        if (nc && run_many(c, nc)) { for (int i = 0; i < nc; i++) free(c[i].parms); w64_log("[much] GPU %d%% busy: %d older burnt marks put away, the %d newest stay", busy, nc, MARKS); }
-        else if (!nc && !rest_on && busy >= 90 && draws < 2000) { rest_on = set_to("fx.Niagara.DecalRenderer.Enabled", 0) ? 1 : -1; w64_log("[much] GPU %d%% busy: the effects' marks rest%s", busy, rest_on < 0 ? " (not taken)" : ""); }
+        if (nc && run_many(c, nc)) { for (int i = 0; i < nc; i++) free(c[i].parms); w64_log("[much] GPU %d%% busy: %d older burnt marks put away, the %d newest stay", busy, nc, M.marks); }
+        else if (!nc && !rest_on && M.marks >= 12 && busy >= 90 && draws < 2000) { rest_on = set_to("fx.Niagara.DecalRenderer.Enabled", 0) ? 1 : -1; w64_log("[much] GPU %d%% busy: the effects' marks rest%s", busy, rest_on < 0 ? " (not taken)" : ""); }
     }
     if (busy >= 70) calm_since = now;
     if (rest_on > 0 && now - calm_since >= 15) { set_to("fx.Niagara.DecalRenderer.Enabled", 1); rest_on = 0; w64_log("[much] calm: the effects' marks are back"); }
 }
 static void fewer_pixels(void)
 {
-    static int base = -1, is, failed;
+    static int base = -1, is, failed, changed;
     static const int part[] = { 100, 88, 77 };
     if (base < 0) { const char *e = getenv("W64_COOL"), *s = getenv("W64_SCALE"); base = e && *e == '0' ? 0 : s ? atoi(s) : 0; }
+    if (base > 0 && M.scale > 0 && M.scale != base) { base = M.scale; changed = 1; failed = 0; }       /* the mod menu's sharpness */
     if (base < 41 || failed > 2 || !g_lib || !g_inst) return;
     const int bat = &usf_battery ? usf_battery : 0, busy = &usf_gpu_busy ? usf_gpu_busy : -1, s = pixel_step(bat, busy, sec_now());
-    if (s == is) return;
+    if (s == is && !changed) return;
     if (!alive(g_inst) || !alive(g_lib)) { g_inst = 0; return; }        /* (the next look at the city finds it again) */
     int want = (base * part[s] + 50) / 100;
     if (want < 40) want = 40;
@@ -1129,7 +1183,139 @@ static void fewer_pixels(void)
     const float v = ok ? value_of("r.ScreenPercentage") : -1;
     failed = v > want - 1 && v < want + 1 ? 0 : failed + 1;
     w64_log("[cool] battery %.1f C, GPU %d%% busy: step %d, the game draws %d%% of the size instead of %d%%%s", bat / 10.0, busy, s, want, base, failed ? " (not taken)" : "");
-    is = s;
+    is = s; changed = 0;
+}
+/* ------------------------------------------------------------------ the mod menu's wishes, in the game */
+static uint64_t like(uint64_t cls, const char *name, int fn)     /* a variable (or function) whatever its spaces and capitals are */
+{
+    char b[128];
+    for (int up = 0; cls && up < 24; up++, cls = g64(cls + 0x40)) {
+        uint64_t p = g64(cls + (fn ? 0x48 : 0x50));
+        for (int i = 0; p && i < 4000; i++, p = g64(p + (fn ? 0x28 : 0x18))) {
+            const char *a = NM(p + (fn ? 0x18 : 0x20), b), *w = name;
+            while (*a && *w) { if (*a == ' ' || *a == '_') { a++; continue; } if ((*a | 32) != (*w | 32)) break; a++; w++; }
+            if (!*a && !*w) return p;
+        }
+    }
+    return 0;
+}
+static void hour_of_day(void)
+{
+    static uint64_t day, at; static int wide, told; static double full;
+    if (M.hour < 0 || !alive(g_day)) return;
+    if (day != g_day) {
+        const uint64_t v = like(g64(g_day + 0x10), "TimeOfDay", 0);
+        wide = v && g32(v + 0x34) == 8; at = v && (wide || g32(v + 0x34) == 4) ? g_day + g32(v + 0x44) : 0; day = g_day;
+        if (at) {
+            float f; double d;
+            if (wide) memcpy(&d, (void *)(uintptr_t)at, 8); else { memcpy(&f, (void *)(uintptr_t)at, 4); d = f; }
+            full = 2400;                             /* (Ultra Dynamic Sky: 0 to 2400) */
+            w64_log("[mods] the sky's clock says %.1f", d);
+        }
+        if (!at && told++ < 3) w64_log("[mods] the sky has no clock here");
+    }
+    if (!at) { g_bad |= 1; return; }
+    const double d = M.hour * full / 2400; const float f = (float)d;
+    if (wide) memcpy((void *)(uintptr_t)at, &d, 8); else memcpy((void *)(uintptr_t)at, &f, 4);
+}
+static void set_weather(void)
+{
+    static int is; static uint64_t on; static int told;
+    static const char *const WORD[] = { "", "clear", "rain", "thunder", "snow" };
+    if (M.weather <= 0 || M.weather > 4 || !alive(g_weather) || (is == M.weather && on == g_weather)) return;
+    is = M.weather; on = g_weather;
+    char b[128], all[900]; int n = 0; uint64_t best = 0; size_t len = 999;
+    all[0] = 0;
+    for (int i = 0; i < g_wkinds; i++) {
+        if (!alive(g_wkind[i])) continue;
+        NM(g_wkind[i] + 0x18, b);
+        if (n < 760) n += snprintf(all + n, sizeof all - (size_t)n, " %s", b);
+        if (strcasestr(b, WORD[is]) && strlen(b) < len) { best = g_wkind[i]; len = strlen(b); }
+    }
+    if (told++ < 3) w64_log("[mods] kinds of weather in the game now:%s", n ? all : " none");
+    const uint64_t fn = like(g64(g_weather + 0x10), "ChangeWeather", 1), q = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0;
+    uint8_t *p = best && q ? room_for(fn) : NULL;
+    if (!p) { g_bad |= 2; if (fn) tell_function(fn); w64_log("[mods] weather %s: not here (%s)", WORD[is], !best ? "no such kind" : "no way to change it"); return; }
+    memcpy(p + g32(q + 0x44), &best, 8);
+    const uint64_t h = parm(fn, NULL, "FloatProperty", 0) ? parm(fn, NULL, "FloatProperty", 0) : parm(fn, NULL, "DoubleProperty", 0);
+    const float f = 5; const double d = 5;
+    if (h) memcpy(p + g32(h + 0x44), g32(h + 0x34) == 8 ? (const void *)&d : (const void *)&f, g32(h + 0x34) == 8 ? 8 : 4);
+    const int ok = run(g_weather, fn, p);
+    if (!ok) g_bad |= 2;
+    w64_log("[mods] weather: %s%s", NM(best + 0x18, b), ok ? "" : " (no answer)");
+}
+static void set_size(void)                                /* of who the player is now: each alien is a body of its own */
+{
+    static struct { uint64_t o; double b[3]; int size; } who[32]; static int n;
+    if (!alive(g_player)) return;
+    const uint64_t v = variable(g64(g_player + 0x10), "Pawn"), o = v ? g64(g_player + g32(v + 0x44)) : 0;
+    if (!alive(o)) return;
+    int i = 0;
+    while (i < n && who[i].o != o) i++;
+    if (i == n && M.size == 100) return;
+    if (i < n && who[i].size == M.size) return;
+    const uint64_t cls = g64(o + 0x10), set = function(cls, "SetActorScale3D"), is = function(cls, "GetActorScale3D"), in = set ? parm(set, NULL, "StructProperty", 0) : 0;
+    if (!in || !is || (g32(in + 0x34) != 24 && g32(in + 0x34) != 12)) { g_bad |= 4; return; }
+    const int wide = g32(in + 0x34) == 24;
+    if (i == n) {
+        if (n == 32) n = i = 0;
+        uint8_t *p = room_for(is);
+        uint64_t q = g64(is + 0x50);
+        if (!p || !q || !run(o, is, p)) { g_bad |= 4; return; }
+        for (int k = 0; k < 3; k++) { float f; if (wide) memcpy(&who[i].b[k], p + g32(q + 0x44) + 8 * k, 8); else { memcpy(&f, p + g32(q + 0x44) + 4 * k, 4); who[i].b[k] = f; } }
+        free(p);
+        if (!(who[i].b[0] > 0.01 && who[i].b[0] < 100)) { g_bad |= 4; return; }
+        who[i].o = o; n++;
+    }
+    uint8_t *p = room_for(set);
+    if (!p) return;
+    for (int k = 0; k < 3; k++) { const double d = who[i].b[k] * M.size / 100; const float f = (float)d; if (wide) memcpy(p + g32(in + 0x44) + 8 * k, &d, 8); else memcpy(p + g32(in + 0x44) + 4 * k, &f, 4); }
+    who[i].size = M.size;
+    char b[128];
+    if (run(o, set, p)) { free(p); w64_log("[mods] %s: %d%% of its size", NM(cls + 0x18, b), M.size); } else g_bad |= 4;
+}
+/* The game's own signs on the screen: seen through while the player wants none. In a menu (the pointer is there) they always show. */
+static void set_hud(int show)
+{
+    static struct { uint64_t o; float was; } off[96]; static int n;
+    if (show && !n) return;
+    static call_t c[96]; int nc = 0;
+    if (show) {
+        for (int i = 0; i < n; i++) if (alive(off[i].o)) nc = add_call(c, nc, 96, off[i].o, "SetRenderOpacity", "FloatProperty", &off[i].was, 4);
+        n = 0;
+    } else for (int i = 0; i < g_uis && n < 96; i++) {
+        const uint64_t o = g_ui[i], v = alive(o) ? variable(g64(o + 0x10), "RenderOpacity") : 0;
+        int k = 0; float f = 0; const float none = 0;
+        while (k < n && off[k].o != o) k++;
+        if (k < n || !v || !get(o + g32(v + 0x44), &f, 4) || !(f > 0.01f)) continue;
+        const int was = nc;
+        nc = add_call(c, nc, 96, o, "SetRenderOpacity", "FloatProperty", &none, 4);
+        if (nc > was) { off[n].o = o; off[n++].was = f; }
+    }
+    if (nc && run_many(c, nc)) { for (int i = 0; i < nc; i++) free(c[i].parms); w64_log("[mods] the signs on the screen: %d %s", nc, show ? "are back" : "away"); }
+    if (!show && !n) g_bad |= 8;
+}
+static void mods(void)
+{
+    static int done;
+    if (!alive(g_lib) || !alive(g_inst)) return;
+    if (done != g_mod_new) {
+        done = g_mod_new;
+        for (int i = 0;; i++) {
+            char name[56]; float v = 0, is = 0;
+            pthread_mutex_lock(&g_mod_mu);
+            const int end = i >= g_cvs;
+            if (!end) { strcpy(name, g_cv[i].name); v = g_cv[i].v; is = g_cv[i].is; }
+            pthread_mutex_unlock(&g_mod_mu);
+            if (end) break;
+            if (v == is) continue;
+            const int ok = set_to(name, v);
+            w64_log("[mods] %s %.2f -> %.2f%s", name, (double)is, (double)v, ok ? "" : " (not taken)");
+            if (!ok) g_bad |= 16;
+            pthread_mutex_lock(&g_mod_mu); g_cv[i].is = v; pthread_mutex_unlock(&g_mod_mu);
+        }
+    }
+    hour_of_day(); set_weather(); set_size(); set_hud(M.hud);
 }
 static void *menu_main(void *u)
 {
@@ -1145,10 +1331,12 @@ static void *menu_main(void *u)
         if (!(all && *all == '0') && !w64_user32_cursor_shown()) {
             if (turn % 50 == 0) city(low);
             if (turn % 5 == 2) too_much();
+            if (turn % 5 == 4) mods();
             if (turn++ % 15 == 7) fewer_pixels();
         }
         if (!w64_user32_cursor_shown()) { open = 0; continue; }
         open++;
+        if (open == 1) set_hud(1);
         if (open == 1 || open == 3 || open == 6 || open == 12 || open % 75 == 0) find_pictures();
     }
     return NULL;

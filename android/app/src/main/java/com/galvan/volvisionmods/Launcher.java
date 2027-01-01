@@ -902,6 +902,7 @@ public class Launcher extends Activity {
             o.put("ver", BuildConfig.VERSION_NAME);
             o.put("lang", Words.chosen(this)); o.put("speak", Words.language(this));
             o.put("cache", cacheSizeLabel());
+            o.put("mods", Mods.json(this));
             return o.toString();
         } catch (Exception e) {
             return "{}";
@@ -960,6 +961,11 @@ public class Launcher extends Activity {
         @JavascriptInterface public void updateLater() { updater.later(); }
         @JavascriptInterface public void openUrl(String url) {
             ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { } });
+        }
+        /** the mod menu: "on" switches it, "quick" 0 to 2, or one of its choices one further (1) or back (-1) */
+        @JavascriptInterface public String mod(String key, int n) {
+            if ("on".equals(key)) Mods.turn(Launcher.this); else if ("quick".equals(key)) Mods.quick(Launcher.this, n); else Mods.step(Launcher.this, key, n);
+            return stateJson();
         }
         @JavascriptInterface public String cycle(String key) {
             uiSync(() -> {
