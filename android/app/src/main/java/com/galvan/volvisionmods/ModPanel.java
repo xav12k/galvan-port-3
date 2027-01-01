@@ -101,10 +101,11 @@ final class ModPanel extends FrameLayout {
         note.setText(m.restart ? Words.t("Less of it works in some seconds, more of it when the game starts again") : "");
         changed();
     }
-    private final Runnable look = () -> {
+    private final Runnable look = this::look;
+    private void look() {
         Mods.tellBad(game, WdActivity.nativeModsBad());
         if (getParent() != null) draw();
-    };
+    }
     private void changed() {
         game.sendMods();
         draw();
