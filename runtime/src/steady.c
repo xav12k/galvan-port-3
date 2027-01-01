@@ -44,8 +44,11 @@ static uint64_t main_cpu_ns(void) {
 uint64_t usf_main_cpu_ns(void) { return main_cpu_ns(); }
 volatile int usf_fps_now;                                 /* the rate of now, for the phone (android_perf.c) */
 
+/* The heat test (HeatTest.java) tries one thing after the other while the battery's power is measured: 1 no made pictures, 2 an even 20
+ * shown at 40, 4 the main thread on a middle core, 8 the workers on the little cores. usf_calm: the cool mode wants the even 20. */
+volatile int usf_test, usf_calm;
 static uint64_t burst_until;
-static int pause_now(uint64_t now) { return twice_60 && (s.lv == 1 || (s.lv == 0 && now < burst_until)); }
+static int pause_now(uint64_t now) { return (usf_test & 1) || (twice_60 && (s.lv == 1 || (s.lv == 0 && now < burst_until))); }
 
 static const char *step_name(void) {
     if (!twice_60) return "";
@@ -141,7 +144,8 @@ int usf_rate(uint64_t now, int cap, int steady) {
     static int made = -1;
     if (made < 0) { const char *f = getenv("W64_FG"); made = f && *f == '1'; }
     const int pairs = made && !steady && cap == 30;
-    int target = steady ? rates[s.lv] : pairs && calm20 ? 20 : cap;
+    const int even20 = cap == 30 && !steady && ((usf_test & 2) || (usf_calm && !usf_test));
+    int target = steady ? rates[s.lv] : even20 || (pairs && calm20) ? 20 : cap;
     int film = film_present(now, target);                /* a film is on the screen: its rate, and nothing is judged by it */
     if (film) { s.start = now; s.cpu = main_cpu_ns(); s.frames = 0; return film; }
     s.frames++;
@@ -166,7 +170,7 @@ int usf_rate(uint64_t now, int cap, int steady) {
         const double work = c > s.cpu ? (double)(c - s.cpu) / 1e6 / s.frames : 0;
         judge(now, target, steady, s.frames / t, work, usf_gpu_busy);
         ease(now, target, s.frames / t, work);
-        if (pairs) { hot_and_slow(now, s.frames / t, work, usf_gpu_busy); target = calm20 ? 20 : cap; }
+        if (pairs) { hot_and_slow(now, s.frames / t, work, usf_gpu_busy); target = calm20 || even20 ? 20 : cap; }
         s.start = now; s.cpu = c; s.frames = 0;
         if (steady) target = rates[s.lv];
     }

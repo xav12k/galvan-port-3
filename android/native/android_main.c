@@ -462,6 +462,16 @@ JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeType(JNIEn
 }
 
 /* game_unlock.c: the game's own command "Unlock All" */
+extern volatile int usf_test, usf_fps_now;                /* steady.c */
+extern volatile int usf_gpu_busy;
+/* HeatTest.java: what is tried now, and what the battery gave in the last stretch */
+JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeTest(JNIEnv *env, jclass cls, jint what, jstring say)
+{
+    (void)cls;
+    usf_test = what;
+    const char *s = say ? (*env)->GetStringUTFChars(env, say, NULL) : NULL;
+    if (s) { w64_log("[power] %s | GPU %d%% busy", s, usf_gpu_busy); (*env)->ReleaseStringUTFChars(env, say, s); }
+}
 void w64_mods(const char *lines);                         /* game_unlock.c */
 int w64_mods_bad(void);
 JNIEXPORT void JNICALL Java_com_galvan_volvisionmods_WdActivity_nativeMods(JNIEnv *env, jclass cls, jstring lines)

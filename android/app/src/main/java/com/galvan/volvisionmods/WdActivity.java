@@ -253,6 +253,9 @@ public class WdActivity extends SDLActivity {
     private final android.content.BroadcastReceiver battery = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c, android.content.Intent i) {
             int t = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+            if (heat == null) heat = new HeatTest(WdActivity.this);
+            heat.milliVolt = i.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 0);
+            heat.plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
             if (t > 0 && Mods.heat(WdActivity.this, t)) try { sendMods(); } catch (UnsatisfiedLinkError ignored) { /* the game is not loaded yet: it asks by itself */ }
             if (t > 0) try { nativeBattery(t); nativeScreen(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())); } catch (UnsatisfiedLinkError e) { Log.w("WDRecomp", "battery: " + e); }
         }
@@ -263,6 +266,11 @@ public class WdActivity extends SDLActivity {
     static native void nativeType(String text);
     static native void nativeMods(String lines);                   // Mods.lines
     static native int nativeModsBad();
+    static native void nativeTest(int what, String say);           // HeatTest
+    private HeatTest heat;
+    String heatTest() {
+        return heat == null ? "Try again in a moment" : heat.start(() -> android.widget.Toast.makeText(this, Words.t("The heat test is done: send the log"), android.widget.Toast.LENGTH_LONG).show());
+    }
     boolean hud = true;                                            // the game's own signs on the screen
     private ModPanel modPanel;
     private View[] movie;                                          // the black bars of the movie mode
@@ -661,6 +669,7 @@ public class WdActivity extends SDLActivity {
     }
 
     @Override protected void onDestroy() {
+        if (heat != null) heat.close();
         bootHandler.removeCallbacks(bootPoll);
         try { unregisterReceiver(battery); } catch (IllegalArgumentException e) { Log.w("WDRecomp", "battery: " + e); }
         super.onDestroy();

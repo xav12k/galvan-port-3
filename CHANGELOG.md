@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.35
+
+- Omnitrix colours on the wrist too, and new hair colours.
+- Cool mode is stronger: it lowers the speed when the phone is hot.
+- New heat test in the mod menu.
+
 ## v0.3.34
 
 - Mod menu with three pages: graphics, city and sky, style.

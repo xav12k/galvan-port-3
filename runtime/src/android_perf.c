@@ -65,6 +65,7 @@ static const int64_t TARGET_NS = 16666667;
 volatile int usf_screen;                                  /* pictures a second that the screen shows, 0: not known */
 volatile int usf_battery;                                 /* tenths of a degree, 0: not known */
 extern volatile int usf_fps_now;                          /* steady.c */
+extern volatile int usf_test;                             /* steady.c: the heat test */
 uint64_t usf_main_cpu_ns(void);
 
 static long cpu_num(int cpu, const char *what) {
@@ -163,7 +164,7 @@ static void place_workers(int on) {
 static void try_out(int64_t t, int64_t busy) {
     static int64_t start, again, sum[2], n[2], cur, curn;
     static int step = -1;
-    if (!nworkers || t < again) return;
+    if (!nworkers || t < again || usf_test) return;
     if (step < 0) { if (busy < 9000000) return; step = 0; start = t; cur = curn = 0; sum[0] = sum[1] = n[0] = n[1] = 0; place_workers(1); return; }
     if (t - start > 500000000 && busy < 200000000) { cur += busy; curn++; }          /* (not the change itself, not a loading pause) */
     if (t - start < 6500000000LL) return;
@@ -349,8 +350,19 @@ static void tell_heat(void) {
     w64_log("[heat] battery %.1f C, status %d, %.2f of the limit%s | screen %d Hz | fast cores %ld and %ld MHz", bat / 10.0, st, (double)used, usf_hot ? ", hot" : "", usf_screen,
             cur_freq(CPU_COUNT(&prime) ? first_cpu(&prime) : 0) / 1000, cur_freq(first_cpu(&rest)) / 1000);
 }
+static int test_cores(void) {                             /* 1: it decides about the cores now */
+    static int was;
+    const int t = usf_test & 12;
+    if (t != was) {
+        was = t;
+        if (ntids) sched_setaffinity(tids[0], sizeof rest, t & 4 ? &rest : have_prime ? &prime : &fast);
+        for (int i = 0; i < nworkers; i++) sched_setaffinity(workers[i], sizeof wide, t & 8 ? &little : spread ? &wide : have_prime ? &rest : &fast);
+    }
+    return (t & 4) != 0;
+}
 static void sweep(void) {
     tell_heat();
+    if (have_little && test_cores()) return;
     static int32_t render;
     if (have_prime) { prime_or_not(); sweep_prime(); ease_look(); return; }
     if (!have_fast || nfast >= 4 || getenv("USF_PIN_ALL")) return;

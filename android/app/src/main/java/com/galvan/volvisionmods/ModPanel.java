@@ -90,6 +90,7 @@ final class ModPanel extends FrameLayout {
         list.removeAllViews();
         buttons(new String[] { "RANDOM", "random" }, new String[] { "MY MODE", "mine" }, new String[] { "SAVE", "keep" }, new String[] { "RESET", "reset" });
         buttons(new String[] { "MOVIE MODE", "movie" }, new String[] { "COPY CODE", "copy" }, new String[] { "USE CODE", "paste" });
+        buttons(new String[] { "HEAT TEST (4 min)", "heat" });
         Runnable hud = () -> { game.hud = !game.hud; changed(); };
         line(Words.t("Signs on the screen"), Words.t(game.hud ? "On" : "Off"), !game.hud, false, hud, hud);
         for (int tab = 0; tab < Mods.TABS.length; tab++) {
@@ -116,6 +117,7 @@ final class ModPanel extends FrameLayout {
     }
     private void press(String what) {
         if (what.equals("movie")) { game.movieMode(); return; }
+        if (what.equals("heat")) { android.widget.Toast.makeText(game, Words.t(game.heatTest()), android.widget.Toast.LENGTH_LONG).show(); close.run(); return; }
         String say = Mods.press(game, what);
         note.setText(say == null ? "" : Words.t(say));
         changed();

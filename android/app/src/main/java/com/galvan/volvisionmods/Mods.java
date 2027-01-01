@@ -40,12 +40,13 @@ final class Mods {
         new Mod(1, "clock", "Time of day", 1, 0, hours()),
         new Mod(1, "sky", "Weather", 2, 0, "Auto", "Clear", "Cloudy", "Overcast", "Fog", "Light rain", "Rain", "Storm", "Light snow", "Snow", "Blizzard", "Sandstorm", "Changing"),
         new Mod(2, "body", "Alien size", 4, 0, "Auto", "30%", "50%", "75%", "125%", "150%", "200%", "250%", "300%"),
-        new Mod(1, "cool", "Cool mode", 0, 0, "Off", "On"),
+        new Mod(1, "cool", "Cool mode", 0, 0, "Off", "On", "Strong"),
         new Mod(2, "look", "Picture style", 0, 0, "Auto", "Comic", "Black and white", "Warm", "Cold", "Vivid", "Old film"),
         new Mod(2, "bright", "Brightness", 0, 0, "Auto", "Darker", "A little darker", "A little brighter", "Brighter"),
         new Mod(2, "omni", "Omnitrix colour", 32, 0, COLOURS),
         new Mod(2, "omni2", "Second colour", 32, 0, COLOURS),
         new Mod(2, "omnifx", "Omnitrix light", 32, 0, "Still", "Fading", "Rainbow"),
+        new Mod(2, "hair", "Ben's hair", 0, 0, "Auto", "Blue", "Green", "Pink", "Purple", "Rainbow"),
     };
     /** what MAX FPS, BALANCED and BEST LOOK choose: graphics, people and cars; the others stay as they are */
     static final String[] QUICK = { "MAX FPS", "BALANCED", "BEST LOOK" };
@@ -64,7 +65,7 @@ final class Mods {
     private static int value(Context c, String key) {
         if (!on(c)) return 0;
         int v = chosen(c, key);
-        if (!hot || prefs(c).getInt("cool", 0) != 1) return v;
+        if (!hot || prefs(c).getInt("cool", 0) == 0) return v;
         for (String k : COOLER) if (k.equals(key)) return 1;
         if (key.equals("npc")) return v == 0 ? 4 : Math.min(v, 4);     // three people on a path
         if (key.equals("cars")) return v == 0 ? 2 : Math.min(v, 2);    // one car of four
@@ -74,7 +75,7 @@ final class Mods {
     static boolean heat(Context c, int tenths) {
         boolean h = hot ? tenths > 375 : tenths >= 390, other = h != hot;
         hot = h;
-        return other && on(c) && chosen(c, "cool") == 1;
+        return other && on(c) && chosen(c, "cool") > 0;
     }
     /* ---- all the choices as a short code: a letter or digit for each, and one at the end that tells typing mistakes ---- */
     private static final String SIGNS = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";      // no I and no O
@@ -106,7 +107,7 @@ final class Mods {
     static void surprise(Context c) {
         java.util.Random r = new java.util.Random();
         SharedPreferences.Editor e = prefs(c).edit();
-        for (String k : new String[] { "clock", "sky", "body", "look", "omni", "omni2", "omnifx" }) e.putInt(k, r.nextInt(of(k).values.length)).remove("bad_" + k);
+        for (String k : new String[] { "clock", "sky", "body", "look", "omni", "omni2", "omnifx", "hair" }) e.putInt(k, r.nextInt(of(k).values.length)).remove("bad_" + k);
         e.commit();
     }
     /** the buttons that launcher and game share. @return what to say, or null */
@@ -193,7 +194,8 @@ final class Mods {
         "r.ViewDistanceScale", "r.StaticMeshLODDistanceScale", "r.SkeletalMeshLODBias" };
     private static LinkedHashMap<String, String> preset = new LinkedHashMap<>();     // without mods: where "Auto" goes back to
     private static int presetScale;
-    private static int scale(Context c) { int v = value(c, "sharp"); return v == 0 ? presetScale : Math.max(40, Math.min(100, presetScale * (v == 1 ? 85 : v == 2 ? 120 : 140) / 100)); }
+    static volatile boolean half;                                  // the heat test tries a small picture
+    private static int scale(Context c) { if (half) return 45; int v = value(c, "sharp"); return v == 0 ? presetScale : Math.max(40, Math.min(100, presetScale * (v == 1 ? 85 : v == 2 ? 120 : 140) / 100)); }
 
     /** For the ini file: the player's choices over the preset's. @return the percent of the size that is drawn */
     static int over(Context c, LinkedHashMap<String, String> set, int scale) {
@@ -215,7 +217,8 @@ final class Mods {
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
          .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? -1 : (value(c, "clock") - 1) * 100)
          .append("\n@weather ").append(value(c, "sky")).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
-         .append("\n@omni ").append(value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx"));
+         .append("\n@omni ").append(value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(value(c, "hair"))
+         .append("\n@calm ").append(value(c, "cool") == 2 || (hot && value(c, "cool") == 1) ? 1 : 0);     // 20 pictures shown at 40: a third less work
         int look = value(c, "look");                               // comic, strength of the colours, warm or cold
         b.append("\n@comic ").append(look == 1 ? 1 : 0).append("\n@colour ").append(new String[] { "1", "1.15", "0", "1.05", "0.95", "1.45", "0.35" }[look])
          .append("\n@warm ").append(new String[] { "0", "0", "0", "1", "-1", "0", "1.4" }[look])
