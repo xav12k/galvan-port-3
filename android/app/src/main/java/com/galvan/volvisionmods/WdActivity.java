@@ -253,6 +253,7 @@ public class WdActivity extends SDLActivity {
     private final android.content.BroadcastReceiver battery = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c, android.content.Intent i) {
             int t = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+            if (t > 0 && Mods.heat(WdActivity.this, t)) sendMods();
             if (t > 0) try { nativeBattery(t); nativeScreen(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())); } catch (UnsatisfiedLinkError e) { Log.w("WDRecomp", "battery: " + e); }
         }
     };
@@ -264,6 +265,26 @@ public class WdActivity extends SDLActivity {
     static native int nativeModsBad();
     boolean hud = true;                                            // the game's own signs on the screen
     private ModPanel modPanel;
+    private View[] movie;                                          // the black bars of the movie mode
+    /** Movie mode: no signs, no touch buttons (they still work), black bars. A tap on the upper bar ends it. */
+    void movieMode() {
+        if (mLayout == null) return;
+        if (movie != null) { for (View v : movie) mLayout.removeView(v); movie = null; hud = true; if (padView != null) padView.setAlpha(1f); sendMods(); return; }
+        if (modPanel != null) modMenu();
+        int h = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) / 9;
+        movie = new View[] { new View(this), new View(this) };
+        for (int i = 0; i < 2; i++) {
+            RelativeLayout.LayoutParams p = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h);
+            p.addRule(i == 0 ? RelativeLayout.ALIGN_PARENT_TOP : RelativeLayout.ALIGN_PARENT_BOTTOM);
+            movie[i].setBackgroundColor(0xFF000000);
+            mLayout.addView(movie[i], p);
+        }
+        movie[0].setOnClickListener(v -> movieMode());
+        if (padView != null) padView.setAlpha(0f);
+        hud = false;
+        sendMods();
+        android.widget.Toast.makeText(this, Words.t("Tap the upper black bar to end the movie mode"), android.widget.Toast.LENGTH_LONG).show();
+    }
     void sendMods() { nativeMods(Mods.lines(this, hud)); }
     /** the button MOD MENU: opens the panel, or closes it */
     void modMenu() {

@@ -914,22 +914,24 @@ static int only_when_seen(uint64_t o, int *drivers)
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
 /* ------------------------------------------------------------------ the mod menu: what the player chose (Mods.java) */
-static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud; } M = { 0, -1, -1, 12, -1, 0, 100, 1 };
+static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0 };
+volatile float usf_style[4] = { 0, 1, 1, 0 };             /* the picture's look (gfx/dxvk/prepare.py): 0 or comic, brightness, strength of the colours, warm (+) or cold (-) */
 static pthread_mutex_t g_mod_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct { char name[56]; float v, is; } g_cv[48];   /* the engine's settings: wanted, and what the game has */
-static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of day, 2 weather, 4 size, 8 HUD, 16 a setting: did not work here */
+static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of day, 2 weather, 4 size, 8 HUD, 16 a setting, 32 the Omnitrix: did not work here */
 /* "name value" in each line. The first time it is what the game starts with. */
 void w64_mods(const char *s)
 {
     static int again;
-    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud" };
-    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud };
+    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx" };
+    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx };
+    static const char *const STYLE[] = { "@comic", "@bright", "@colour", "@warm" };
     pthread_mutex_lock(&g_mod_mu);
     while (s && *s) {
         char n[56]; float v;
         if (sscanf(s, "%55s %f", n, &v) == 2) {
             int i = 0;
-            if (n[0] == '@') { for (; i < 8; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; }
+            if (n[0] == '@') { for (; i < 11; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
             else {
                 while (i < g_cvs && strcmp(g_cv[i].name, n)) i++;
                 if (i == g_cvs && g_cvs < 48) { strcpy(g_cv[g_cvs].name, n); g_cv[g_cvs++].is = v; }
@@ -1132,13 +1134,13 @@ static int set_to(const char *name, float v)
  *  - many burnt marks: the older ones go (see_marks). If it is not those, the effects' own marks (Niagara) rest until it is calm.
  *  - 2000 things and more in a picture instead of 300 to 900 (0.3.31's log: 7208, six million corners, 20 pictures a second): far
  *    things simpler and sooner out of sight, until there are fewer for a quarter of a minute. */
+static int far_on; static float far0, simple0;
 static void too_much(void)
 {
     static thing_t t[9000];
     static call_t c[400];
     static uint64_t calm_since, full_since, looked;
-    static float far0, simple0;
-    static int far_on, rest_on, told, tries;
+    static int rest_on, told, tries;
     const int busy = g_busy2, draws = g_draws2;
     const uint64_t now = sec_now();
     const char *e = getenv("W64_COOL");
@@ -1220,29 +1222,218 @@ static void hour_of_day(void)
 }
 static void set_weather(void)
 {
-    static int is; static uint64_t on; static int told;
-    static const char *const WORD[] = { "", "clear", "rain", "thunder", "snow" };
-    if (M.weather <= 0 || M.weather > 4 || !alive(g_weather) || (is == M.weather && on == g_weather)) return;
-    is = M.weather; on = g_weather;
-    char b[128], all[900]; int n = 0; uint64_t best = 0; size_t len = 999;
+    /* the kinds that the game has in its memory (0.3.33's log) */
+    static const char *const KIND[] = { "", "Clear_Skies", "Partly_Cloudy", "Overcast", "Foggy", "Rain_Light", "Rain", "Rain_Thunderstorm", "Snow_Light", "Snow", "Snow_Blizzard", "Sand_Dust_Storm" };
+    enum { KINDS = 11, CHANGING = 12 };
+    static int is, pick; static uint64_t on, since; static int told;
+    if (M.weather <= 0) { is = 0; return; }
+    if (M.weather > CHANGING || !alive(g_weather)) return;
+    int want = M.weather;
+    if (want == CHANGING) {                               /* another one every 3 minutes */
+        if (!pick || sec_now() - since >= 180) { const int was = pick; while (pick == was || !pick) pick = 1 + rand() % KINDS; since = sec_now(); }
+        want = pick;
+    }
+    if (is == want && on == g_weather) return;
+    is = want; on = g_weather;
+    char b[128], all[900]; int n = 0; uint64_t best = 0;
     all[0] = 0;
     for (int i = 0; i < g_wkinds; i++) {
         if (!alive(g_wkind[i])) continue;
         NM(g_wkind[i] + 0x18, b);
         if (n < 760) n += snprintf(all + n, sizeof all - (size_t)n, " %s", b);
-        if (strcasestr(b, WORD[is]) && strlen(b) < len) { best = g_wkind[i]; len = strlen(b); }
+        if (!strcasecmp(b, KIND[want])) best = g_wkind[i];
     }
-    if (told++ < 3) w64_log("[mods] kinds of weather in the game now:%s", n ? all : " none");
+    if (!told++) w64_log("[mods] kinds of weather in the game now:%s", n ? all : " none");
     const uint64_t fn = like(g64(g_weather + 0x10), "ChangeWeather", 1), q = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0;
     uint8_t *p = best && q ? room_for(fn) : NULL;
-    if (!p) { g_bad |= 2; if (fn) tell_function(fn); w64_log("[mods] weather %s: not here (%s)", WORD[is], !best ? "no such kind" : "no way to change it"); return; }
+    if (!p) { g_bad |= 2; if (fn) tell_function(fn); w64_log("[mods] weather %s: not here (%s)", KIND[want], !best ? "no such kind" : "no way to change it"); return; }
     memcpy(p + g32(q + 0x44), &best, 8);
     const uint64_t h = parm(fn, NULL, "FloatProperty", 0) ? parm(fn, NULL, "FloatProperty", 0) : parm(fn, NULL, "DoubleProperty", 0);
     const float f = 5; const double d = 5;
     if (h) memcpy(p + g32(h + 0x44), g32(h + 0x34) == 8 ? (const void *)&d : (const void *)&f, g32(h + 0x34) == 8 ? 8 : 4);
     const int ok = run(g_weather, fn, p);
     if (!ok) g_bad |= 2;
-    w64_log("[mods] weather: %s%s", NM(best + 0x18, b), ok ? "" : " (no answer)");
+    w64_log("[mods] weather: %s%s", KIND[want], ok ? "" : " (no answer)");
+}
+/* ------------------------------------------------------------------ the colour of the Omnitrix
+ * On Ben's wrist and on the body of each alien it is a material of its own, or so it is hoped: one with such a name, on a part of who the
+ * player is now. It gets a changeable copy, and the colours in it that are green become the player's. Other materials are never touched,
+ * so that no whole alien turns blue. What there is goes to the log, once for each body. */
+typedef struct { float r, g, b, a; } rgba_t;
+static const rgba_t COLOUR[] = { { 0, 0, 0, 1 }, { .05f, .25f, 1, 1 }, { 1, .03f, .03f, 1 }, { .5f, .06f, 1, 1 }, { 1, .6f, .05f, 1 }, { 1, .25f, .02f, 1 },
+    { 1, 1, 1, 1 }, { 1, .12f, .55f, 1 }, { .03f, .9f, 1, 1 }, { .012f, .012f, .012f, 1 }, { .1f, 1, .1f, 1 } };
+enum { COLOURS = sizeof COLOUR / sizeof *COLOUR, SPOTS = 24 };
+static struct { uint64_t mat; uint8_t name[8]; rgba_t was; int second; } g_spot[SPOTS]; static int g_spots;
+static int of_trix(const char *s)
+{
+    static const char *const W[] = { "omnitrix", "omni_", "_omni", "ultimatrix", "prototrix", "hourglass", "trix" };
+    for (unsigned i = 0; i < sizeof W / sizeof *W; i++) if (strcasestr(s, W[i])) return 1;
+    return 0;
+}
+static int derives(uint64_t o, const char *name) { char b[128]; int up = 0; for (uint64_t c = g64(o + 0x10); c && up < 16; c = g64(c + 0x40), up++) if (!strcmp(NM(c + 0x18, b), name)) return 1; return 0; }
+static int parts_of(uint64_t actor, uint64_t *to, int n, int cap, int deep)
+{
+    static const char *const LIST[] = { "BlueprintCreatedComponents", "InstanceComponents", "Children" };
+    const uint64_t cls = g64(actor + 0x10), mesh = variable(cls, "Mesh");
+    if (mesh && n < cap && alive(g64(actor + g32(mesh + 0x44)))) to[n++] = g64(actor + g32(mesh + 0x44));
+    for (int k = 0; k < 3; k++) {
+        const uint64_t v = variable(cls, LIST[k]), a = v ? g64(actor + g32(v + 0x44)) : 0;
+        const int m = v ? (int)g32(actor + g32(v + 0x44) + 8) : 0;
+        for (int i = 0; a && i < m && i < 200 && n < cap; i++) {
+            const uint64_t o = g64(a + 8ull * (unsigned)i);
+            if (!alive(o)) continue;
+            if (k == 2) { if (deep) n = parts_of(o, to, n, cap, 0); continue; }
+            int j = 0;
+            while (j < n && to[j] != o) j++;
+            if (j == n && derives(o, "MeshComponent")) to[n++] = o;
+        }
+    }
+    return n;
+}
+static int paint(const rgba_t *first, const rgba_t *second)   /* NULL: as they were */
+{
+    static call_t c[SPOTS]; int nc = 0;
+    for (int i = 0; i < g_spots; i++) {
+        if (!alive(g_spot[i].mat)) continue;
+        const uint64_t fn = function(g64(g_spot[i].mat + 0x10), "SetVectorParameterValue");
+        const uint64_t a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, b = fn ? parm(fn, NULL, "StructProperty", 0) : 0;
+        uint8_t *p = a && b ? room_for(fn) : NULL;
+        if (!p) continue;
+        rgba_t v = g_spot[i].was;
+        const rgba_t *w = g_spot[i].second ? second : first;
+        if (w) {                                          /* as bright as it was */
+            float m = v.r > v.g ? v.r : v.g;
+            if (v.b > m) m = v.b;
+            if (m < .2f) m = 1;
+            v.r = w->r * m; v.g = w->g * m; v.b = w->b * m;
+        }
+        memcpy(p + g32(a + 0x44), g_spot[i].name, 8);
+        memcpy(p + g32(b + 0x44), &v, 16);
+        c[nc++] = (call_t){ g_spot[i].mat, fn, p };
+    }
+    if (!nc || !run_many(c, nc)) return 0;
+    for (int i = 0; i < nc; i++) free(c[i].parms);
+    return nc;
+}
+static void find_trix(uint64_t who)
+{
+    static uint64_t told[40]; static int nt;
+    static uint64_t part[64]; static call_t c[256]; static struct { uint64_t o; int slot; } at[256];
+    char b[128], d[128], line[700];
+    g_spots = 0;
+    const int n = parts_of(who, part, 0, 64, 1);
+    int nc = 0, na = 0, tell = 1, first = 1;
+    const uint64_t cls = g64(who + 0x10);
+    for (int i = 0; i < nt; i++) if (told[i] == cls) tell = 0;
+    if (tell && nt < 40) told[nt++] = cls; else tell = 0;
+    for (int i = 0; i < n; i++) nc = add_call(c, nc, 256, part[i], "GetNumMaterials", NULL, NULL, 0);
+    if (nc != n || !nc || !run_many(c, nc)) { w64_log("[omni] %s: %d parts, no answer", NM(cls + 0x18, b), n); return; }
+    for (int i = 0; i < nc; i++) {
+        const uint64_t q = parm(c[i].fn, NULL, "IntProperty", 1);
+        int32_t m = 0;
+        if (q) memcpy(&m, c[i].parms + g32(q + 0x44), 4);
+        free(c[i].parms);
+        for (int k = 0; k < m && k < 32 && na < 256; k++) { at[na].o = part[i]; at[na++].slot = k; }
+    }
+    nc = 0;
+    for (int i = 0; i < na; i++) nc = add_call(c, nc, 256, at[i].o, "GetMaterial", "IntProperty", &at[i].slot, 4);
+    if (nc != na || !nc || !run_many(c, nc)) return;
+    int ln = 0;
+    line[0] = 0;
+    for (int i = 0; i < na; i++) {
+        const uint64_t q = parm(c[i].fn, NULL, "ObjectProperty", 1);
+        uint64_t mat = 0;
+        if (q) memcpy(&mat, c[i].parms + g32(q + 0x44), 8);
+        free(c[i].parms);
+        if (!alive(mat)) continue;
+        uint64_t up = mat;                                /* a changeable copy has the name of its own: look at what it was made from */
+        int hit = of_trix(NM(at[i].o + 0x18, d));
+        for (int k = 0; k < 6 && alive(up); k++) {
+            hit |= of_trix(NM(up + 0x18, b));
+            if (tell && !k && ln < 560) ln += snprintf(line + ln, sizeof line - (size_t)ln, "%s%s/%s", ln ? ", " : "", d, b);
+            const uint64_t v = variable(g64(up + 0x10), "Parent");
+            up = v ? g64(up + g32(v + 0x44)) : 0;
+        }
+        if (!hit) continue;
+        uint64_t mid = mat;
+        if (!derives(mat, "MaterialInstanceDynamic")) {
+            const uint64_t fn = function(g64(at[i].o + 0x10), "CreateDynamicMaterialInstance"), e = fn ? parm(fn, NULL, "IntProperty", 0) : 0, s = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0, r = fn ? parm(fn, NULL, "ObjectProperty", 1) : 0;
+            uint8_t *p = e && s && r ? room_for(fn) : NULL;
+            if (!p) continue;
+            memcpy(p + g32(e + 0x44), &at[i].slot, 4); memcpy(p + g32(s + 0x44), &mat, 8);
+            if (!run(at[i].o, fn, p)) continue;
+            memcpy(&mid, p + g32(r + 0x44), 8); free(p);
+            if (!alive(mid)) continue;
+        }
+        /* its colours: those that it, or one that it was made from, names */
+        uint64_t m = mat; int found = 0;
+        for (int k = 0; k < 6 && alive(m); k++) {
+            const uint64_t v = variable(g64(m + 0x10), "VectorParameterValues"), a = v ? g64(m + g32(v + 0x44)) : 0;
+            const int cnt = v ? (int)g32(m + g32(v + 0x44) + 8) : 0;
+            for (int x = 0; a && x < cnt && x < 64 && g_spots < SPOTS; x++) {
+                uint8_t e[48];
+                if (!get(a + 48ull * (unsigned)x, e, 48)) break;
+                int have = 0;
+                for (int y = 0; y < g_spots; y++) have |= g_spot[y].mat == mid && !memcmp(g_spot[y].name, e, 8);
+                rgba_t val; memcpy(&val, e + 16, 16);
+                if (have || !(val.r >= 0 && val.r < 1e4f && val.g >= 0 && val.g < 1e4f && val.b >= 0 && val.b < 1e4f)) continue;
+                const int green = val.g > .02f && val.g > val.r * 1.25f && val.g > val.b * 1.25f;
+                NM(a + 48ull * (unsigned)x, b);
+                if (tell) w64_log("[omni] %s slot %d: colour \"%s\" %.2f %.2f %.2f%s", NM(at[i].o + 0x18, d), at[i].slot, b, (double)val.r, (double)val.g, (double)val.b, green ? " (green)" : "");
+                if (!green && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
+                g_spot[g_spots].mat = mid; memcpy(g_spot[g_spots].name, e, 8); g_spot[g_spots].was = val; g_spot[g_spots++].second = !green; found++;
+            }
+            const uint64_t up2 = variable(g64(m + 0x10), "Parent");
+            m = up2 ? g64(m + g32(up2 + 0x44)) : 0;
+        }
+        if (!found) {                                     /* none is named: the usual names, if the game knows them at all */
+            static const char *const USUAL[] = { "Emissive Color", "EmissiveColor", "Emissive", "Color", "Glow Color", "GlowColor", "Omnitrix Color", "OmnitrixColor", "Base Color", "BaseColor", "Tint" };
+            for (unsigned y = 0; y < sizeof USUAL / sizeof *USUAL && g_spots < SPOTS; y++) {
+                const uint32_t id = name_id(USUAL[y]);
+                if (!id) continue;
+                g_spot[g_spots].mat = mid; memset(g_spot[g_spots].name, 0, 8); memcpy(g_spot[g_spots].name, &id, 4);
+                g_spot[g_spots].was = COLOUR[10]; g_spot[g_spots++].second = y >= 8;
+            }
+            if (tell) w64_log("[omni] %s slot %d: names no colour, the usual names are tried", d, at[i].slot);
+        }
+    }
+    (void)first;
+    if (tell) w64_log("[omni] %s, %d parts, %d materials: %s", NM(cls + 0x18, b), n, na, line);
+}
+static rgba_t turn_of(double t)                            /* the rainbow */
+{
+    rgba_t c = { 0, 0, 0, 1 };
+    const double h = t * 6; const int s = (int)h % 6; const float f = (float)(h - (int)h);
+    c.r = s == 0 || s == 5 ? 1 : s == 1 ? 1 - f : s == 4 ? f : .02f;
+    c.g = s == 1 || s == 2 ? 1 : s == 0 ? f : s == 3 ? 1 - f : .02f;
+    c.b = s == 3 || s == 4 ? 1 : s == 2 ? f : s == 5 ? 1 - f : .02f;
+    return c;
+}
+static void set_trix(int turn)                            /* five times a second */
+{
+    static uint64_t who, looked; static int c1, c2, fx, on, told;
+    const int want = M.omni > 0 || M.omnifx == 2;
+    if (!want && !on) return;
+    if (!alive(g_player)) return;
+    const uint64_t v = variable(g64(g_player + 0x10), "Pawn"), o = v ? g64(g_player + g32(v + 0x44)) : 0;
+    if (!alive(o)) return;
+    const int other = o != who;
+    if (!want) { paint(NULL, NULL); on = 0; who = 0; return; }
+    if (other || (!g_spots && sec_now() - looked >= 20)) { who = o; looked = sec_now(); usleep(300000); find_trix(o); if (!g_spots) { g_bad |= 32; if (told++ < 6) w64_log("[omni] no part of its own found here"); } }
+    if (!g_spots) return;
+    if (!other && c1 == M.omni && c2 == M.omni2 && fx == M.omnifx && on && !fx) return;
+    const int a = M.omni > 0 && M.omni < COLOURS ? M.omni : 10, b = M.omni2 > 0 && M.omni2 < COLOURS ? M.omni2 : 0;
+    rgba_t x = COLOUR[a], y = b ? COLOUR[b] : x;
+    if (M.omnifx == 2) { x = turn_of((turn % 60) / 60.0); y = b ? y : x; }
+    if (M.omnifx == 1) {                                  /* from one to the other and back in 6 s */
+        const int s = turn % 30; const float f = s < 15 ? s / 15.0f : (30 - s) / 15.0f;
+        const rgba_t z = b ? COLOUR[b] : (rgba_t){ x.r * .15f, x.g * .15f, x.b * .15f, 1 };
+        x = (rgba_t){ x.r + (z.r - x.r) * f, x.g + (z.g - x.g) * f, x.b + (z.b - x.b) * f, 1 };
+        y = b ? COLOUR[b] : x;
+    }
+    const int n = paint(&x, b || M.omnifx ? &y : NULL);
+    if (!on || other || c1 != M.omni || c2 != M.omni2 || fx != M.omnifx) { char nb[128]; w64_log("[omni] %s: %d colours changed (%d, %d, %d)", NM(g64(o + 0x10) + 0x18, nb), n, M.omni, M.omni2, M.omnifx); }
+    c1 = M.omni; c2 = M.omni2; fx = M.omnifx; on = 1;
 }
 static void set_size(void)                                /* of who the player is now: each alien is a body of its own */
 {
@@ -1301,6 +1492,7 @@ static void mods(void)
     if (!alive(g_lib) || !alive(g_inst)) return;
     if (done != g_mod_new) {
         done = g_mod_new;
+        if (far_on) { set_to("r.ViewDistanceScale", far0); set_to("r.StaticMeshLODDistanceScale", simple0); far_on = 0; }     /* what was there before, then what the player wants */
         for (int i = 0;; i++) {
             char name[56]; float v = 0, is = 0;
             pthread_mutex_lock(&g_mod_mu);
@@ -1332,6 +1524,7 @@ static void *menu_main(void *u)
             if (turn % 50 == 0) city(low);
             if (turn % 5 == 2) too_much();
             if (turn % 5 == 4) mods();
+            set_trix(turn);
             if (turn++ % 15 == 7) fewer_pixels();
         }
         if (!w64_user32_cursor_shown()) { open = 0; continue; }

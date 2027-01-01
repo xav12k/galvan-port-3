@@ -963,6 +963,10 @@ public class Launcher extends Activity {
             ui.post(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { } });
         }
         /** the mod menu: "on" switches it, "quick" 0 to 2, or one of its choices one further (1) or back (-1) */
+        @JavascriptInterface public String modPress(String what) {
+            String say = Mods.press(Launcher.this, what);
+            return say == null ? "" : say;
+        }
         @JavascriptInterface public String mod(String key, int n) {
             if ("on".equals(key)) Mods.turn(Launcher.this); else if ("quick".equals(key)) Mods.quick(Launcher.this, n); else Mods.step(Launcher.this, key, n);
             return stateJson();
@@ -1080,6 +1084,7 @@ public class Launcher extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (updater != null) updater.again();
         updateJitCacheButton();
         updateSettingButtons();
         if (play != null && importer == null) refresh();

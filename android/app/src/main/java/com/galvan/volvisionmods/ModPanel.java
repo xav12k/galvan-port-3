@@ -88,17 +88,41 @@ final class ModPanel extends FrameLayout {
     }
     private void draw() {
         list.removeAllViews();
+        buttons(new String[] { "RANDOM", "random" }, new String[] { "MY MODE", "mine" }, new String[] { "SAVE", "keep" }, new String[] { "RESET", "reset" });
+        buttons(new String[] { "MOVIE MODE", "movie" }, new String[] { "COPY CODE", "copy" }, new String[] { "USE CODE", "paste" });
         Runnable hud = () -> { game.hud = !game.hud; changed(); };
         line(Words.t("Signs on the screen"), Words.t(game.hud ? "On" : "Off"), !game.hud, false, hud, hud);
-        for (Mods.Mod m : Mods.ALL) {
+        for (int tab = 0; tab < Mods.TABS.length; tab++) {
+          TextView head = text(Words.t(Mods.TABS[tab]), 11f, 0xFF9FE08C);
+          list.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(24)));
+          for (Mods.Mod m : Mods.ALL) {
+            if (m.tab != tab) continue;
             int is = Mods.chosen(game, m.key);
             line(Words.t(m.label), Words.t(Mods.bad(game, m) ? "does not work here" : m.values[is]), is != 0, Mods.bad(game, m),
                 () -> change(m, -1), () -> change(m, 1));
+          }
         }
+    }
+    private void buttons(String[]... what) {
+        LinearLayout l = row();
+        for (int i = 0; i < what.length; i++) {
+            final String k = what[i][1];
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, px(32), 1f);
+            if (i > 0) p.leftMargin = px(5);
+            l.addView(button(Words.t(what[i][0]), () -> press(k), false), p);
+        }
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(36));
+        list.addView(l, p);
+    }
+    private void press(String what) {
+        if (what.equals("movie")) { game.movieMode(); return; }
+        String say = Mods.press(game, what);
+        note.setText(say == null ? "" : Words.t(say));
+        changed();
     }
     private void change(Mods.Mod m, int by) {
         Mods.step(game, m.key, by);
-        note.setText(m.restart ? Words.t("Less of it works in some seconds, more of it when the game starts again") : "");
+        note.setText(m.start == 1 ? Words.t("Less of it works in some seconds, more of it when the game starts again") : m.start == 2 ? Words.t("Works when the game starts again") : "");
         changed();
     }
     private final Runnable look = this::look;

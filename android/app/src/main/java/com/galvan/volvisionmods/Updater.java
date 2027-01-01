@@ -94,9 +94,12 @@ final class Updater {
 
     /** asked: by the player, so every answer is shown */
     void check(boolean asked) {
+        looked = System.currentTimeMillis();
         new Thread(() -> {
             try {
-                JSONObject r = get("https://api.github.com/repos/" + REPO + "/releases/latest");
+                JSONObject r;
+                try { r = get("https://api.github.com/repos/" + REPO + "/releases/latest"); }
+                catch (Exception e) { r = byHand(); }              // GitHub's limit for one address (shared on mobile data), or no answer
                 String v = r.optString("tag_name").replaceFirst("^[vV]", "");
                 JSONObject apk = null;
                 JSONArray as = r.optJSONArray("assets");
@@ -113,6 +116,38 @@ final class Updater {
                 if (asked) page.progress(-1, Words.t("Could not look for updates. Check your internet connection."));
             }
         }).start();
+    }
+
+    private volatile long looked;
+    /** the launcher is back on the screen: looks again, but not more than once in ten minutes */
+    void again() { if (looked != 0 && found == null && !busy && System.currentTimeMillis() - looked > 10 * 60 * 1000) check(false); }
+
+    /** The same answer without GitHub's API: where "latest" leads to, and the release's text from CHANGELOG.md. */
+    private static JSONObject byHand() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL("https://github.com/" + REPO + "/releases/latest").openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(false); c.setRequestProperty("User-Agent", REPO);
+        String to = c.getHeaderField("Location");
+        c.disconnect();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/releases/tag/v([0-9.]+)$").matcher(to == null ? "" : to);
+        if (!m.find()) throw new IOException("no release found");
+        String v = m.group(1), url = "https://github.com/" + REPO + "/releases/download/v" + v + "/GalvanAndroid-" + v + ".apk", notes = "";
+        HttpURLConnection a = open(url);
+        long size = a.getContentLengthLong();
+        a.disconnect();
+        if (size <= 0) throw new IOException("no size");
+        try {
+            HttpURLConnection n = open("https://raw.githubusercontent.com/" + REPO + "/v" + v + "/CHANGELOG.md");
+            try (InputStream in = n.getInputStream()) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] b = new byte[16384];
+                for (int k; (k = in.read(b)) > 0 && o.size() < 1 << 20; ) o.write(b, 0, k);
+                String s = new String(o.toByteArray(), StandardCharsets.UTF_8);
+                int i = s.indexOf("## v" + v + "\n"), j = i < 0 ? -1 : s.indexOf("\n## ", i + 4);
+                if (i >= 0) notes = s.substring(s.indexOf('\n', i) + 1, j < 0 ? s.length() : j).trim();
+            } finally { n.disconnect(); }
+        } catch (Exception ignored) { }
+        JSONObject apk = new JSONObject().put("name", "GalvanAndroid-" + v + ".apk").put("size", size).put("browser_download_url", url);
+        return new JSONObject().put("tag_name", "v" + v).put("body", notes).put("assets", new JSONArray().put(apk));
     }
 
     void later() {

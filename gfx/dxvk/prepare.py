@@ -2296,7 +2296,22 @@ layout(push_constant)
 uniform present_info_t {
   ivec2 src_offset;
   ivec2 dst_offset;
+  vec4  style;                                 // the mod menu's look: 0 or comic, brightness, strength of the colours, warm (+) or cold (-)
 };
+
+vec3 look(vec3 c, vec3 b, vec3 d, vec3 f, vec3 h) {
+  const vec3 EYE = vec3(0.299, 0.587, 0.114);
+  if (style.x > 0.5) {                         // comic: few steps of light, dark lines where the picture changes
+    float y = dot(c, EYE);
+    float s = (floor(y * 5.0) + smoothstep(0.35, 0.65, fract(y * 5.0)) + 0.35) / 5.0;
+    c *= s / max(y, 0.02);
+    float line = abs(dot(d - f, EYE)) + abs(dot(b - h, EYE));
+    c *= 1.0 - 0.85 * smoothstep(0.10, 0.28, line);
+  }
+  c = mix(vec3(dot(c, EYE)), c, style.z) * style.y;
+  c *= vec3(1.0 + 0.16 * style.w, 1.0 + 0.03 * style.w, 1.0 - 0.18 * style.w);
+  return clamp(c, 0.0, 1.0);
+}
 
 const float SHARPNESS  = 0.25;                 // stops: 0 is the strongest (FSR's default 0.2)
 const float RCAS_LIMIT = 0.25 - 1.0 / 16.0;
@@ -2318,7 +2333,9 @@ void main() {
   vec3 lobeRGB = max(-hitMin, hitMax);
   float lobe = max(-RCAS_LIMIT, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * exp2(-SHARPNESS);
   vec3 c = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
-  o_color = vec4(clamp(c, min(mn4, e), max(mx4, e)), 1.0);
+  c = clamp(c, min(mn4, e), max(mx4, e));
+  if (style != vec4(0.0, 1.0, 1.0, 0.0)) c = look(c, b, d, f, h);
+  o_color = vec4(c, 1.0);
 
   if (s_gamma_bound) {
     o_color = vec4(
@@ -2330,7 +2347,10 @@ void main() {
 }
 """)
 BL = "src/dxvk/dxvk_swapchain_blitter.cpp"
-replace(BL, "#include <dxvk_present_frag.h>\n", "#include <dxvk_present_frag.h>\n#include <dxvk_present_frag_sharp.h>\n#include <cstdlib>\n")
+replace(BL, "#include <dxvk_present_frag.h>\n", "#include <dxvk_present_frag.h>\n#include <dxvk_present_frag_sharp.h>\n#include <cstdlib>\n"
+        "extern \"C\" volatile float usf_style[4] __attribute__((weak));     /* runtime/src/game_unlock.c: the mod menu's look */\n")
+replace("src/dxvk/dxvk_swapchain_blitter.h", "        VkOffset2D dstOffset;\n      };\n", "        VkOffset2D dstOffset;\n      };\n      float style[4] = { 0.0f, 1.0f, 1.0f, 0.0f };\n")
+replace(BL, "    ctx->pushConstants(0, sizeof(args), &args);\n", "    if (usf_style) for (int i = 0; i < 4; i++) args.style[i] = usf_style[i];\n    ctx->pushConstants(0, sizeof(args), &args);\n")
 replace(BL, "      this->draw(ctx, sameSize ? m_fsCopy : m_fsBlit,",
         "      static const bool sharp = [] { const char* v = std::getenv(\"W64_SHARP\"); return v && *v == '1'; }();\n"
         "      this->draw(ctx, sameSize ? (sharp ? m_fsSharp : m_fsCopy) : m_fsBlit,")
