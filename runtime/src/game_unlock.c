@@ -914,7 +914,7 @@ static int only_when_seen(uint64_t o, int *drivers)
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
 /* ------------------------------------------------------------------ the mod menu: what the player chose (Mods.java) */
-static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0 };
+static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes, special; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0 };
 extern volatile int usf_calm __attribute__((weak));       /* steady.c */
 volatile float usf_style[4] = { 0, 1, 1, 0 };             /* the picture's look (gfx/dxvk/prepare.py): 0 or comic, brightness, strength of the colours, warm (+) or cold (-) */
 static pthread_mutex_t g_mod_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -924,15 +924,15 @@ static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of da
 void w64_mods(const char *s)
 {
     static int again;
-    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes" };
-    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes };
+    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes", "@special" };
+    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes, &M.special };
     static const char *const STYLE[] = { "@comic", "@bright", "@colour", "@warm" };
     pthread_mutex_lock(&g_mod_mu);
     while (s && *s) {
         char n[56]; float v;
         if (sscanf(s, "%55s %f", n, &v) == 2) {
             int i = 0;
-            if (n[0] == '@') { for (; i < 14; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
+            if (n[0] == '@') { for (; i < 15; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
             else {
                 while (i < g_cvs && strcmp(g_cv[i].name, n)) i++;
                 if (i == g_cvs && g_cvs < 48) { strcpy(g_cv[g_cvs].name, n); g_cv[g_cvs++].is = v; }
@@ -1264,7 +1264,7 @@ typedef struct { float r, g, b, a; } rgba_t;
 static const rgba_t COLOUR[] = { { 0, 0, 0, 1 }, { .05f, .25f, 1, 1 }, { 1, .03f, .03f, 1 }, { .5f, .06f, 1, 1 }, { 1, .6f, .05f, 1 }, { 1, .25f, .02f, 1 },
     { 1, 1, 1, 1 }, { 1, .12f, .55f, 1 }, { .03f, .9f, 1, 1 }, { .012f, .012f, .012f, 1 }, { .1f, 1, .1f, 1 }, { .55f, .58f, .63f, 1 } };
 enum { COLOURS = sizeof COLOUR / sizeof *COLOUR, SPOTS = 48 };
-/* second: 0 the Omnitrix's first colour, 1 its second, 2 Ben's hair, 3 his clothes, 4 his eyes */
+/* second: 0 the Omnitrix's first colour, 1 its second, 2 Ben's hair, 3 his shirt, 4 his eyes, 6 his trousers, 7 the stripes on his shirt */
 static struct { uint64_t mat; uint8_t name[8]; rgba_t was; int second; } g_spot[SPOTS]; static int g_spots;
 static int of_trix(const char *s)
 {
@@ -1292,7 +1292,7 @@ static int parts_of(uint64_t actor, uint64_t *to, int n, int cap, int deep)
     }
     return n;
 }
-static int paint(const rgba_t *first, const rgba_t *second, const rgba_t *hair, const rgba_t *clothes, const rgba_t *eyes)   /* NULL: as they were */
+static int paint(const rgba_t *first, const rgba_t *second, const rgba_t *hair, const rgba_t *clothes, const rgba_t *eyes, const rgba_t *legs, const rgba_t *stripes)   /* NULL: as they were */
 {
     static call_t c[SPOTS]; int nc = 0;
     for (int i = 0; i < g_spots; i++) {
@@ -1303,12 +1303,13 @@ static int paint(const rgba_t *first, const rgba_t *second, const rgba_t *hair, 
         if (!p) continue;
         rgba_t v = g_spot[i].was;
         const int kind = g_spot[i].second;
-        const rgba_t *w = kind == 4 ? eyes : kind == 3 ? clothes : kind == 2 ? hair : kind ? second : first;
+        const rgba_t *w = kind == 7 ? stripes : kind == 6 ? legs : kind == 4 ? eyes : kind == 3 ? clothes : kind == 2 ? hair : kind ? second : first;
         if (w) {                                          /* as bright as it was */
             float m = v.r > v.g ? v.r : v.g;
             if (v.b > m) m = v.b;
             if (m < .2f) m = 1;
-            if (kind >= 2 && m < .6f) m = .6f;                  /* (hair is dark: its colour would hardly be seen) */
+            if (kind >= 2 && kind < 6 && m < .6f) m = .6f;      /* (hair is dark: its colour would hardly be seen) */
+            if (kind >= 6) m = 1;                               /* dark blue and black as they are */
             if (kind >= 2 && w->r > .9f && w->g > .9f && w->b > .9f && m < .95f) m = .95f;   /* white is white, not grey */
             v.r = w->r * m; v.g = w->g * m; v.b = w->b * m;
         }
@@ -1423,10 +1424,17 @@ static void find_trix(uint64_t who)
                 /* the logo on his shirt: a green colour of it, or one named so (it may glow) */
                 const int logo = mine == 3 && (green || strcasestr(b, "logo") || strcasestr(b, "emblem") || strcasestr(b, "symbol") || strcasestr(b, "stripe") || strcasestr(b, "badge"));
                 if (mine >= 2 && !logo && (strcasestr(b, "emiss") || strcasestr(b, "glow"))) continue;   /* his clothes and hair do not start to shine */
+                const int part = mine == 3 && (strcasestr(b, "pant") || strcasestr(b, "trouser") || strcasestr(b, "jean") || strcasestr(b, "stripe") || strcasestr(b, "trim"));
                 if (mine == 5) { if (!eyes_here) continue; }
-                else if (!logo && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
+                else if (!logo && !part && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) continue;
+                int kind = mine == 5 ? 4 : mine ? mine : !green;
+                if (mine == 3) {                                  /* the outfit is one material (0.3.36: the trousers turned red too): its parts by name */
+                    if (strcasestr(b, "pant") || strcasestr(b, "trouser") || strcasestr(b, "leg") || strcasestr(b, "jean") || strcasestr(b, "bottom")) kind = 6;
+                    else if (strcasestr(b, "stripe") || strcasestr(b, "line") || strcasestr(b, "trim") || strcasestr(b, "band")) kind = 7;
+                    else if (strcasestr(b, "skin") || strcasestr(b, "hand") || strcasestr(b, "glove") || strcasestr(b, "shoe") || strcasestr(b, "sole") || strcasestr(b, "lace")) continue;
+                }
                 g_spot[g_spots].mat = mid; memcpy(g_spot[g_spots].name, e, 8); g_spot[g_spots].was = val;
-                g_spot[g_spots++].second = mine == 5 ? 4 : mine ? mine : !green; found++;
+                g_spot[g_spots++].second = kind; found++;
             }
             const uint64_t up2 = variable(g64(m + 0x10), "Parent");
             m = up2 ? g64(m + g32(up2 + 0x44)) : 0;
@@ -1458,17 +1466,17 @@ static rgba_t turn_of(double t)                            /* the rainbow */
 }
 static void set_trix(int turn)                            /* five times a second */
 {
-    static uint64_t who, looked; static int c1, c2, fx, c3, c4, c5, on, told;
-    const int want = M.omni > 0 || M.omnifx == 2 || M.hair > 0 || M.clothes > 0 || M.eyes > 0;
+    static uint64_t who, looked; static int c1, c2, fx, c3, c4, c5, c6, on, told;
+    const int want = M.omni > 0 || M.omnifx == 2 || M.hair > 0 || M.clothes > 0 || M.eyes > 0 || M.special > 0;
     if (!want && !on) return;
     if (!alive(g_player)) return;
     const uint64_t v = variable(g64(g_player + 0x10), "Pawn"), o = v ? g64(g_player + g32(v + 0x44)) : 0;
     if (!alive(o)) return;
     const int other = o != who;
-    if (!want) { paint(NULL, NULL, NULL, NULL, NULL); on = 0; who = 0; return; }
+    if (!want) { paint(NULL, NULL, NULL, NULL, NULL, NULL, NULL); on = 0; who = 0; return; }
     if (other || (!g_spots && sec_now() - looked >= 20)) { who = o; looked = sec_now(); usleep(300000); find_trix(o); if (!g_spots) { g_bad |= 32; if (told++ < 6) w64_log("[omni] no part of its own found here"); } }
     if (!g_spots) return;
-    if (!other && c1 == M.omni && c2 == M.omni2 && fx == M.omnifx && c3 == M.hair && c4 == M.clothes && c5 == M.eyes && on && !fx && c3 != 5) return;
+    if (!other && c1 == M.omni && c2 == M.omni2 && fx == M.omnifx && c3 == M.hair && c4 == M.clothes && c5 == M.eyes && c6 == M.special && on && !fx && c3 != 5) return;
     const int a = M.omni > 0 && M.omni < COLOURS ? M.omni : 10, b = M.omni2 > 0 && M.omni2 < COLOURS ? M.omni2 : 0;
     rgba_t x = COLOUR[a], y = b ? COLOUR[b] : x;
     if (M.omnifx == 2) { x = turn_of((turn % 60) / 60.0); y = b ? y : x; }
@@ -1482,9 +1490,12 @@ static void set_trix(int turn)                            /* five times a second
     rgba_t h = M.hair == 5 ? turn_of((turn % 60) / 60.0) : M.hair > 0 && M.hair < 7 ? COLOUR[HAIR[M.hair]] : x;
     const rgba_t cl = COLOUR[M.clothes > 0 && M.clothes < COLOURS ? M.clothes : 0], ey = COLOUR[M.eyes > 0 && M.eyes < COLOURS ? M.eyes : 0];
     const int trix = M.omni > 0 || M.omnifx == 2;
-    const int n = paint(trix ? &x : NULL, trix && (b || M.omnifx) ? &y : NULL, M.hair > 0 ? &h : NULL, M.clothes > 0 ? &cl : NULL, M.eyes > 0 ? &ey : NULL);
-    if (!on || other || c1 != M.omni || c2 != M.omni2 || fx != M.omnifx || c3 != M.hair || c4 != M.clothes || c5 != M.eyes) { char nb[128]; w64_log("[omni] %s: %d colours changed (%d, %d, %d, hair %d, clothes %d, eyes %d)", NM(g64(o + 0x10) + 0x18, nb), n, M.omni, M.omni2, M.omnifx, M.hair, M.clothes, M.eyes); }
-    c1 = M.omni; c2 = M.omni2; fx = M.omnifx; c3 = M.hair; c4 = M.clothes; c5 = M.eyes; on = 1;
+    /* Special Ben: dark blue trousers and black stripes as well (what Mods.java sends for him: white hair, red shirt, eyes and Omnitrix) */
+    static const rgba_t LEGS = { .03f, .05f, .16f, 1 }, STRIPES = { .01f, .01f, .01f, 1 };
+    const int n = paint(trix ? &x : NULL, trix && (b || M.omnifx) ? &y : NULL, M.hair > 0 ? &h : NULL, M.clothes > 0 ? &cl : NULL, M.eyes > 0 ? &ey : NULL,
+                        M.special > 0 ? &LEGS : NULL, M.special > 0 ? &STRIPES : NULL);
+    if (!on || other || c1 != M.omni || c2 != M.omni2 || fx != M.omnifx || c3 != M.hair || c4 != M.clothes || c5 != M.eyes || c6 != M.special) { char nb[128]; w64_log("[omni] %s: %d colours changed (%d, %d, %d, hair %d, clothes %d, eyes %d)", NM(g64(o + 0x10) + 0x18, nb), n, M.omni, M.omni2, M.omnifx, M.hair, M.clothes, M.eyes); }
+    c1 = M.omni; c2 = M.omni2; fx = M.omnifx; c3 = M.hair; c4 = M.clothes; c5 = M.eyes; c6 = M.special; on = 1;
 }
 static void set_size(void)                                /* of who the player is now: each alien is a body of its own */
 {

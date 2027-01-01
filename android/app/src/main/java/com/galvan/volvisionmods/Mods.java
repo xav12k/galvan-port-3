@@ -221,7 +221,7 @@ final class Mods {
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
          .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? -1 : (value(c, "clock") - 1) * 100)
          .append("\n@weather ").append(value(c, "sky")).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
-         .append("\n@omni ").append(value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(special ? 6 : value(c, "hair")).append("\n@clothes ").append(special ? 2 : value(c, "clothes")).append("\n@eyes ").append(special ? 2 : value(c, "eyes"))
+         .append("\n@omni ").append(special && value(c, "omni") == 0 ? 2 : value(c, "omni")).append("\n@omni2 ").append(value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(special ? 6 : value(c, "hair")).append("\n@clothes ").append(special ? 2 : value(c, "clothes")).append("\n@eyes ").append(special ? 2 : value(c, "eyes")).append("\n@special ").append(special ? 1 : 0)
          .append("\n@calm ").append(value(c, "cool") == 2 || (hot && value(c, "cool") == 1) ? 1 : 0);     // 20 pictures shown at 40: a third less work
         int look = value(c, "look");                               // comic, strength of the colours, warm or cold
         b.append("\n@comic ").append(look == 1 ? 1 : 0).append("\n@colour ").append(new String[] { "1", "1.15", "0", "1.05", "0.95", "1.45", "0.35" }[look])

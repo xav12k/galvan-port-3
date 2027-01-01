@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.37
+
+- Mod menu: Special Ben now has a red Omnitrix, dark blue trousers and black stripes on his shirt.
+
 ## v0.3.36
 
 - Mod menu: Special Ben, with white hair, a red shirt with a red logo and red eyes, and red eyes for the aliens too.
