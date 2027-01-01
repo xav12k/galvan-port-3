@@ -541,6 +541,15 @@ public class WdActivity extends SDLActivity {
         /* Accessible saves in Android/media/<pkg>/saves */
         String saveDir = (in != null && in.hasExtra("save_dir")) ? in.getStringExtra("save_dir") : Launcher.saveDir(this).getAbsolutePath();
         nativeSetenv("W64_SAVEDIR", saveDir);
+        /* UE4SS, when the player has it (ModLoader.java, runtime/src/hooks.c) */
+        {
+            java.util.ArrayList<File> roots = new java.util.ArrayList<>();
+            roots.add(android.os.Environment.getExternalStorageDirectory());
+            File user = new File(getArguments()[1]);
+            String from = ModLoader.prepare(user, roots);
+            nativeSetenv("W64_UE4SS", ModLoader.ready(user) ? "1" : "0");
+            nativeSetenv("W64_UE4SS_FROM", from);
+        }
         /* the Engine folder when it is not next to Galvan (GameImporter.engineFor): the game's C:\Game\Engine is read from there */
         if (in != null && in.getStringExtra("engine_dir") != null) nativeSetenv("W64_ENGINE_DIR", in.getStringExtra("engine_dir"));
 

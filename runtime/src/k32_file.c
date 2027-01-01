@@ -669,7 +669,9 @@ static void CopyFileExW_(CPU *c)
 }
 
 /* ------------------------------------------------------------------ find */
-typedef struct { DIR *d; char dir[1024]; char pat[256]; } findobj_t;
+/* A folder of the game is listed together with the one of the same name in game_overlay: first that one, then the game's own
+ * without the names that were there already. */
+typedef struct { DIR *d, *second; char dir[1024], over[1024]; char pat[256]; } findobj_t;
 
 static int wild(const char *p, const char *s)
 {
@@ -684,10 +686,22 @@ static int wild(const char *p, const char *s)
 static int find_fill(findobj_t *f, uint8_t *b)
 {
     struct dirent *de;
-    while ((de = readdir(f->d))) {
+    for (;;) {
+        de = readdir(f->d);
+        if (!de) {
+            if (!f->second) break;
+            closedir(f->d); f->d = f->second; f->second = NULL;
+            continue;
+        }
         if (!wild(f->pat, de->d_name)) continue;
         char full[2048];
+        if (f->over[0] && !f->second) {
+            struct stat st;
+            snprintf(full, sizeof full, "%s/%s", f->over, de->d_name);
+            if (!lstat(full, &st)) continue;
+        } else if (f->second) { snprintf(full, sizeof full, "%s/%s", f->over, de->d_name); goto have; }
         snprintf(full, sizeof full, "%s/%s", f->dir, de->d_name);
+    have:
         memset(b, 0, 592);
         uint8_t ad[36];
         if (!fill_attr_data(full, ad)) continue;
@@ -711,9 +725,17 @@ static uint64_t find_first(const char *win, uint8_t *data)
     while (ow > win && ow[-1] != '\\' && ow[-1] != '/') ow--;
     snprintf(f->pat, sizeof f->pat, "%s", ow);
     f->d = opendir(f->dir);
+    size_t gl = strlen(w64_gamedir);
+    if (w64_userdir[0] && gl && !strncmp(f->dir, w64_gamedir, gl) && (f->dir[gl] == '/' || !f->dir[gl])) {
+        snprintf(f->over, sizeof f->over, "%s/game_overlay%s", w64_userdir, f->dir + gl);
+        DIR *o = opendir(f->over);
+        if (!o) f->over[0] = 0;
+        else if (f->d) { f->second = f->d; f->d = o; }
+        else { f->d = o; snprintf(f->dir, sizeof f->dir, "%s", f->over); f->over[0] = 0; }
+    }
     w64_note_file("list", win, f->d != NULL);
     if (!f->d) { free(f); w64_set_last_error(ERROR_PATH_NOT_FOUND); return INVALID_HANDLE; }
-    if (!find_fill(f, data)) { closedir(f->d); free(f); w64_set_last_error(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE; }
+    if (!find_fill(f, data)) { closedir(f->d); if (f->second) closedir(f->second); free(f); w64_set_last_error(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE; }
     return w64_handle_new(H_FIND, f);
 }
 static void FindFirstFileExW_(CPU *c) { char *u = w16_to_utf8(AW(0), -1); uint64_t h = find_first(u, AP(2)); free(u); RET(h); }
@@ -728,7 +750,7 @@ static void FindNextFileW_(CPU *c)
 static void FindClose_(CPU *c)
 {
     findobj_t *f = w64_handle_get(A(0), H_FIND);
-    if (f) { closedir(f->d); free(f); w64_handle_close(A(0)); }
+    if (f) { closedir(f->d); if (f->second) closedir(f->second); free(f); w64_handle_close(A(0)); }
     RET(1);
 }
 

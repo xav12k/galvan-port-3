@@ -66,6 +66,7 @@ static int map_module(w64_module_t *m, const char *gamedir)
     char path[1400];
     snprintf(path, sizeof path, "%s/%s", gamedir, m->spec->file);
     { int w64_engine_path(char *, size_t); w64_engine_path(path, sizeof path); }
+    if (!strcmp(m->spec->name, "UE4SS")) { const char *w64_hooks_dll(void); snprintf(path, sizeof path, "%s", w64_hooks_dll()); }
     int fd = open(path, O_RDONLY);
     if (fd < 0) { w64_log("[mod] cannot open %s: %s", path, strerror(errno)); return -1; }
     struct stat st;

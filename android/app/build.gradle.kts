@@ -6,11 +6,11 @@ android {
     ndkVersion = "27.3.13750724"
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "com.galvan.volvisionmods"
+        applicationId = "com.bellwood.volvisionmods"      /* its own app, next to GALVAN */
         minSdk = 29
         targetSdk = 35
-        versionCode = 65
-        versionName = "0.3.35"
+        versionCode = 1
+        versionName = "0.0.1"
         ndk { abiFilters += "arm64-v8a" }
         val isLazy = System.getenv("WD_LAZY_JIT") != "0"
         buildConfigField("boolean", "LAZY_JIT", isLazy.toString())

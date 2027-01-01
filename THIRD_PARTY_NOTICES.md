@@ -98,3 +98,8 @@ GALVAN is made by Haez. Ben 10 is a trademark of its owners. This is an independ
 ## mw3-recomp
 
 https://github.com/yassinsolim/mw3-recomp, yassinsolim, GPL-3.0. Ideas, no code: the game rests while the app is away (`user32.c`), and the screen is asked for its own 60 Hz mode when the game shows 60 pictures a second (`WdActivity.java`).
+
+## UE4SS (RE-UE4SS)
+
+The Bellwood version can load UE4SS (https://github.com/UE4SS-RE/RE-UE4SS, MIT License) from the player's own storage. It is not part of
+this project or of the APK. `runtime/src/hooks.c` and `runtime/src/ue4ss_compat.c` are our own code.

@@ -172,16 +172,50 @@ static const w64_export_t hook_exports[] = {
     { 0 }
 };
 
+static char g_dll[1400], g_logname[1400];
+const char *w64_hooks_dll(void) { return g_dll; }
+
+/* What UE4SS writes into its own log goes into ours too (the player sends one file). */
+static void *log_main(void *x)
+{
+    (void)x;
+    long at = 0;
+    unsigned lines = 0;
+    for (char l[1200];; usleep(300000)) {
+        FILE *f = fopen(g_logname, "r");
+        if (!f) continue;
+        fseek(f, at, SEEK_SET);
+        while (fgets(l, sizeof l, f)) {
+            size_t n = strlen(l);
+            if (l[n - 1] != '\n' && n < sizeof l - 1) break;      /* (the rest of the line comes later) */
+            at = ftell(f);
+            while (n && (l[n - 1] == '\n' || l[n - 1] == '\r')) l[--n] = 0;
+            char *t = l[0] == '[' ? strchr(l, ']') : NULL;
+            if (n && lines++ < 3000) w64_log("[ue4ss] | %s", t && t[1] ? t + 2 : l);
+        }
+        fclose(f);
+    }
+    return NULL;
+}
+
 /* Before the modules are mapped: is there a mod loader, and is it wanted? (W64_UE4SS=1, set by the app.) */
 int w64_hooks_init(const char *gamedir)
 {
     void w64_register_over(const w64_export_t *);
-    const char *e = getenv("W64_UE4SS");
-    char p[1400];
+    const char *e = getenv("W64_UE4SS"), *from = getenv("W64_UE4SS_FROM");
+    char *const p = g_dll;
     struct stat st;
+    if (from) w64_log("[ue4ss] %s", from);
     if (!e || *e != '1') return 0;
-    snprintf(p, sizeof p, "%s/Galvan/Binaries/Win64/ue4ss/UE4SS.dll", gamedir);
+    snprintf(p, sizeof g_dll, "%s/game_overlay/Galvan/Binaries/Win64/ue4ss/UE4SS.dll", w64_userdir);
+    if (stat(p, &st)) snprintf(p, sizeof g_dll, "%s/Galvan/Binaries/Win64/ue4ss/UE4SS.dll", gamedir);
     if (stat(p, &st)) { w64_log("[ue4ss] switched on, but %s is not there", p); return 0; }
+    {
+        snprintf(g_logname, sizeof g_logname, "%s/game_overlay/Galvan/Binaries/Win64/ue4ss/UE4SS.log", w64_userdir);
+        unlink(g_logname);
+        pthread_t th;
+        if (!pthread_create(&th, NULL, log_main, NULL)) pthread_detach(th);
+    }
     w64_log("[ue4ss] UE4SS.dll, %lld KB", (long long)st.st_size >> 10);
     { extern const w64_export_t w64_ue4ss_over[]; w64_register_over(w64_ue4ss_over); }
     w64_register_over(hook_exports);

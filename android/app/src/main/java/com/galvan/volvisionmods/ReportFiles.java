@@ -17,7 +17,7 @@ import java.io.IOException;
  * the report). Only the files in the cache's report folder can be read; nothing can be written.
  */
 public final class ReportFiles extends ContentProvider {
-    static final String AUTHORITY = "com.galvan.volvisionmods.report";
+    static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".report";
 
     static File dir(android.content.Context c) { return new File(c.getCacheDir(), "report"); }
     static Uri uri(File f) { return Uri.parse("content://" + AUTHORITY + "/" + Uri.encode(f.getName())); }

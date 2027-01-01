@@ -94,6 +94,7 @@ final class Updater {
 
     /** asked: by the player, so every answer is shown */
     void check(boolean asked) {
+        if (!BuildConfig.APPLICATION_ID.equals("com.galvan.volvisionmods")) return;    // (this version: no updates of its own yet, and GALVAN's do not fit)
         looked = System.currentTimeMillis();
         new Thread(() -> {
             try {

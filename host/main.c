@@ -20,6 +20,7 @@ CPU *w64_cpu(void);
 void w64_shutdown(int code)
 {
     w64_log("[host] exit %d", code);
+    if (code == 1 && getenv("W64_HOLD")) sleep((unsigned)atoi(getenv("W64_HOLD")));     /* (other threads go on: a mod loader without the game's data) */
     fflush(stderr);
     _exit(code);
 }

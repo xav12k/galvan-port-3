@@ -66,5 +66,6 @@ jobs:
           else
             if [ "$SIGNED" = "1" ]; then N="Test build of $VER, not a release: installed apps are not told about it. It can be installed over the last release."
             else N="Test build of $VER, signed with a throw-away key: it cannot be installed over another version. Take the newest release (v...) instead."; fi
+            if [ "$GITHUB_REF_NAME" = "bellwood" ]; then N="Test build of a separate app that can load UE4SS (the player's own copy). Not GALVAN itself, no update of it. It holds no game or mod files."; VER="$VER, Bellwood"; cp GalvanAndroid-*.apk "GALVAN-Bellwood-test.apk"; gh release create "build-${{ github.run_number }}" GALVAN-Bellwood-test.apk SHA256.txt --prerelease --target "$GITHUB_SHA" --title "Test build ${{ github.run_number }} ($VER)" --notes "$N"; exit 0; fi
             gh release create "build-${{ github.run_number }}" "GalvanAndroid-$VER.apk" SHA256.txt --prerelease --target "$GITHUB_SHA" --title "Test build ${{ github.run_number }} ($VER)" --notes "$N"
           fi

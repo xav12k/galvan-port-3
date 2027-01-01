@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- (what only the hidden buttons say is not translated) -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="app_name">GALVAN</string>
+    <string name="app_name">GALVAN Bellwood</string>
     <string name="subtitle_lazy">Clean-Room Lazy JIT for Android (v%1$s)</string>
     <string name="subtitle_aot">ARM64 AOT + Lazy JIT Fallback for Android (v%1$s)</string>
     <string name="btn_play">Play</string>

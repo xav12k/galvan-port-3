@@ -28,7 +28,7 @@
         <!-- "Report a problem": the log and the picture for the player's mail app (ReportFiles.java) -->
         <provider
             android:name=".ReportFiles"
-            android:authorities="com.galvan.volvisionmods.report"
+            android:authorities="${applicationId}.report"
             android:exported="false"
             android:grantUriPermissions="true" />
         <activity
