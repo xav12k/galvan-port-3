@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.30
+
+- Heat: when the phone gets warm, the game draws fewer pixels until it has cooled down. The sharpening stays on.
+- Powers that fill the screen with fire or light should slow the game down less.
+
 ## v0.3.29
 
 - Fixed the picture being too big for the screen with frame generation on.

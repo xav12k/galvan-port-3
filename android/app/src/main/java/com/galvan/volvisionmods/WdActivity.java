@@ -148,7 +148,8 @@ public class WdActivity extends SDLActivity {
      * settings from its command line). The heavy Unreal 5 parts are off in every preset: Lumen, virtual shadow maps,
      * Nanite and temporal super resolution cost more than a phone's GPU has.
      */
-    static void writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
+    /** @return the percent of the width and height that the game draws */
+    static int writeEngineIni(File user, String preset, boolean small, int fps, int mali, boolean made, boolean weakest) {
         boolean low = "low".equals(preset), high = "high".equals(preset);
         /* 0.3.24: a tenth fewer pixels than before (the graphics chip at its highest clock for minutes made the phone hot, 0.3.22's
          * log); FSR 1's sharpening on the way to the screen (W64_SHARP, gfx/dxvk/prepare.py) gives the edges back. */
@@ -239,6 +240,7 @@ public class WdActivity extends SDLActivity {
         try (FileOutputStream o = new FileOutputStream(new File(dir, "Engine.ini"))) {
             o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (java.io.IOException e) { Log.w("WDRecomp", "Engine.ini: " + e); }
+        return scale;
     }
 
     static native void nativeSetPad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry);
@@ -526,7 +528,7 @@ public class WdActivity extends SDLActivity {
             nativeSetenv("W64_LOOK_STEPS", "1");              /* a black picture: the log tells which step turned black (hp_look.cpp) */
             nativeSetenv("DXVK_ASYNC", "0");                  /* no step is left out while its program is still being made */
         }
-        writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak);
+        nativeSetenv("W64_SCALE", String.valueOf(writeEngineIni(new File(getArguments()[1]), preset, "540".equals(resMode), fpsCap, mali, fg != null, weak)));
         nativeSetenv("W64_WEAK", weak ? "1" : "0");
         nativeSetenv("SE64_JIT_TSO", String.valueOf(in != null ? in.getIntExtra("memory", 3) : 3));
         String args = "-dx11 -nosplash -nomoviestartup";

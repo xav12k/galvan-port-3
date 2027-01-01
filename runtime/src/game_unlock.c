@@ -720,7 +720,7 @@ static int find_pictures(void)
  *  - Low: two of three cars are parked: hidden, no collision, no physics, no ticks, no timer. They still exist, so that no script
  *    misses them. A path has 3 people instead of 8, the others are put away the same way.
  * Looked through every 10 s, on this thread; the game's own functions do it, on the main thread. */
-enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_KINDS };
+enum { K_NONE = 1, K_CAR, K_DRIVE, K_OBSTACLE, K_PATH, K_CROWD, K_SKY, K_NEAR, K_DATA, K_TIMER, K_MESH, K_WIDGET, K_BAR, K_GAME, K_KINDS };
 static struct { uint64_t cls; int n; uint8_t kind; } g_cls[16384];
 typedef struct { uint64_t o; int kind; } thing_t;
 static int kind_of(uint64_t cls)
@@ -741,6 +741,7 @@ static int kind_of(uint64_t cls)
         if (!strcmp(b, "WidgetComponent")) return K_WIDGET;
         if (!strcmp(b, "BP_ExtendedProgressBar_C")) return K_BAR;
         if (!strcmp(b, "Galvan_GameData_C")) return K_DATA;
+        if (!strcmp(b, "Galvan_GameInstance_C")) return K_GAME;
         if (!strcmp(b, "KismetSystemLibrary")) return K_TIMER;
     }
     return K_NONE;
@@ -904,6 +905,7 @@ static int only_when_seen(uint64_t o, int *drivers)
     return 1;
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
+static uint64_t g_lib, g_inst;                            /* Unreal's helper for commands, the game's main object: for fewer_pixels() */
 static void city(int low)
 {
     enum { CAP = 9000, CALLS = 6000, KNOWN = 24000 };
@@ -917,7 +919,7 @@ static void city(int low)
     static const uint8_t yes = 1, no = 0;
     uint64_t lib = 0;
     int n = walk(t, CAP, NULL, 0), nc = 0, na = 0, seen = 0, fresh = 0;
-    for (int i = 0; i < n; i++) { if (t[i].kind == K_TIMER) lib = t[i].o; seen += t[i].kind == K_CAR || t[i].kind == K_CROWD; }
+    for (int i = 0; i < n; i++) { if (t[i].kind == K_TIMER) lib = g_lib = t[i].o; if (t[i].kind == K_GAME) g_inst = t[i].o; seen += t[i].kind == K_CAR || t[i].kind == K_CROWD; }
     int still = 0, drivers = 0;
     if (nk > KNOWN - 6000) nk = 0;
     if (seen && worlds < 2 && (worlds == 0 || nk > 0)) { worlds++; tell_world(); }
@@ -969,6 +971,74 @@ static void city(int low)
     if (lib) calm_timers(lib, t, n);
     if (fresh) w64_log("[city] %d new things; cars: %d parked, %d drive; people put away: %d; %d calls%s%s", fresh, sums[0], sums[1], sums[2], nc, ok ? "" : ", no answer", lib ? "" : ", no timers");
 }
+/* ------------------------------------------------------------------ fewer pixels while it is hot */
+/* The picture was always drawn at the same size, however hot the phone was: then the phone takes half of its clocks away and the game
+ * falls from 30 to 16-22 (0.3.22's log). And some powers fill the picture many times over: Heatblast's fire, 35 screens of pixels in each
+ * of two steps, 20 ms a picture, graphics chip 95 % busy, 12 to 20 pictures a second. So there are two smaller sizes, 88 and 77 % of the
+ * usual width and height (a quarter and two fifths fewer pixels); FSR 1's sharpening stays on. Step 1 from 37.5 degrees, step 2 from 39,
+ * or one step more when the chip is over 88 % busy, for a minute at least. Back when it is cooler. Not under 40 % of the screen's size.
+ * It is the game's own setting r.ScreenPercentage, set by its own command, on the main thread. W64_COOL=0: never. */
+extern volatile int usf_battery __attribute__((weak)), usf_gpu_busy __attribute__((weak));
+static uint64_t sec_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec; }
+static int pixel_step(int bat, int busy, uint64_t now)    /* 0, 1, 2 */
+{
+    static int warm, load; static uint64_t since;
+    if (bat > 0) {
+        if (warm < 1 && bat >= 375) warm = 1;
+        if (warm < 2 && bat >= 390) warm = 2;
+        if (warm > 1 && bat < 380) warm = 1;
+        if (warm > 0 && bat < 365) warm = 0;
+    }
+    if (busy >= 88) { if (!load || now - since >= 10) { if (load < 2) load++; } since = now; }
+    else if (load && now - since >= 60 && busy >= 0 && busy < 72) { load--; since = now; }
+    const int s = warm + load;
+    return s > 2 ? 2 : s;
+}
+static int say(const char *cmd)                           /* as if typed into the game's console */
+{
+    static uint16_t text[96];
+    const int l = (int)strlen(cmd);
+    const uint64_t fn = function(g64(g_lib + 0x10), "ExecuteConsoleCommand");
+    uint8_t *p = fn && l < 95 ? room_for(fn) : NULL;
+    if (!p) return 0;
+    for (int i = 0; i <= l; i++) text[i] = (uint8_t)cmd[i];
+    const struct { const uint16_t *s; int32_t n, max; } str = { text, l + 1, l + 1 };
+    const int ok = set_parm(fn, p, "WorldContextObject", &g_inst, 8) && set_parm(fn, p, "Command", &str, 16) && run(g_lib, fn, p);
+    if (ok) free(p);                                      /* (without an answer it may still be read later) */
+    return ok;
+}
+static float value_of(const char *name)                   /* what a setting of the engine is now, -1: no answer */
+{
+    static uint16_t text[64];
+    const int l = (int)strlen(name);
+    const uint64_t fn = function(g64(g_lib + 0x10), "GetConsoleVariableFloatValue");
+    uint8_t *p = fn && l < 63 ? room_for(fn) : NULL;
+    if (!p) return -1;
+    for (int i = 0; i <= l; i++) text[i] = (uint8_t)name[i];
+    const struct { const uint16_t *s; int32_t n, max; } str = { text, l + 1, l + 1 };
+    float v = -1;
+    if (set_parm(fn, p, "VariableName", &str, 16) && run(g_lib, fn, p)) { v = ret_float(fn, p); free(p); }
+    return v;
+}
+static void fewer_pixels(void)
+{
+    static int base = -1, is, failed;
+    static const int part[] = { 100, 88, 77 };
+    if (base < 0) { const char *e = getenv("W64_COOL"), *s = getenv("W64_SCALE"); base = e && *e == '0' ? 0 : s ? atoi(s) : 0; }
+    if (base < 41 || failed > 2 || !g_lib || !g_inst) return;
+    const int bat = &usf_battery ? usf_battery : 0, busy = &usf_gpu_busy ? usf_gpu_busy : -1, s = pixel_step(bat, busy, sec_now());
+    if (s == is) return;
+    if (!alive(g_inst) || !alive(g_lib)) { g_inst = 0; return; }        /* (the next look at the city finds it again) */
+    int want = (base * part[s] + 50) / 100;
+    if (want < 40) want = 40;
+    char cmd[64];
+    snprintf(cmd, sizeof cmd, "r.ScreenPercentage %d", want);
+    const int ok = say(cmd);
+    const float v = ok ? value_of("r.ScreenPercentage") : -1;
+    failed = v > want - 1 && v < want + 1 ? 0 : failed + 1;
+    w64_log("[cool] battery %.1f C, GPU %d%% busy: step %d, the game draws %d%% of the size instead of %d%%%s", bat / 10.0, busy, s, want, base, failed ? " (not taken)" : "");
+    is = s;
+}
 static void *menu_main(void *u)
 {
     (void)u;
@@ -980,7 +1050,10 @@ static void *menu_main(void *u)
     const int low = pre && !strcmp(pre, "low");
     const char *all = getenv("W64_CITY");
     for (int open = 0, turn = 0;; usleep(200000)) {
-        if (!(all && *all == '0') && !w64_user32_cursor_shown() && turn++ % 50 == 0) city(low);
+        if (!(all && *all == '0') && !w64_user32_cursor_shown()) {
+            if (turn % 50 == 0) city(low);
+            if (turn++ % 15 == 7) fewer_pixels();
+        }
         if (!w64_user32_cursor_shown()) { open = 0; continue; }
         open++;
         if (open == 1 || open == 3 || open == 6 || open == 12 || open % 75 == 0) find_pictures();
