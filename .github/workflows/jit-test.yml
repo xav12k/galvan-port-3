@@ -31,3 +31,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cd jit && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target x86_64-unknown-linux-gnu --bin ahead_check
+
+  # The translator as a library for a PC, to run the port without a phone (our own code only). Not a build of the app.
+  lib:
+    if: github.ref_name == 'bellwood' && contains(github.event.head_commit.message, '[lib]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd jit && cargo build --release --lib)
+          cp "$(find jit/target/release -maxdepth 1 -name 'libre2jit.a')" libre2jit-x86_64.a && zstd -19 -q libre2jit-x86_64.a
+          gh release view bellwood-lab >/dev/null 2>&1 || gh release create bellwood-lab --prerelease --target "$GITHUB_SHA" --title "Translator library for tests on a PC" --notes "For developers: our translator as a library for Linux x86-64. Not the app, holds nothing of any game."
+          gh release upload bellwood-lab libre2jit-x86_64.a.zst --clobber
