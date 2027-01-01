@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.38
+## v0.3.39
 
 - Mod menu: Albedo mode, with white hair, a red jacket, red eyes, a red and black Omnitrix, and red for the aliens' green.
 - Mod menu: white hair for Ben, and new colours for his shirt and his eyes.

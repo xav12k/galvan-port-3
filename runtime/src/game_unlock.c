@@ -18,6 +18,7 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <unistd.h>
+#include <strings.h>
 
 #ifndef UNLOCK_OBJECTS
 #define UNLOCK_OBJECTS 0x149404e50ull                     /* the list of all objects, see game_look.c */
@@ -1390,7 +1391,7 @@ static void find_trix(uint64_t who)
             for (uint64_t u = mat; !eye && alive(u); ) { eye = strcasestr(NM(u + 0x18, b), "eye") != NULL; const uint64_t v = variable(g64(u + 0x10), "Parent"); u = v ? g64(u + g32(v + 0x44)) : 0; }
             if (!eye && names_eyes(mat)) face = 1;
         }
-        if (ben && face && !names_eyes(mat)) face = 0;
+        /* (the face is kept even with no eye colour: the detector then lists its colours, and only eye colours change) */
         /* 0.3.37: the trousers took the shirt's red. A part of his own for the legs, by its name: the trousers' colours only, the shoes left alone */
         const int legs = ben && clothes && (strcasestr(d, "pant") || strcasestr(d, "trouser") || strcasestr(d, "leg") || strcasestr(d, "lower") || strcasestr(d, "bottom") || strcasestr(d, "jean"));
         if (ben && clothes && (strcasestr(d, "shoe") || strcasestr(d, "feet") || strcasestr(d, "foot") || strcasestr(d, "sneaker"))) clothes = 0;
@@ -1453,7 +1454,12 @@ static void find_trix(uint64_t who)
                 if (mine == 5) { if (!eyes_here) { TELL(); continue; } }
                 else if (!logo && !part && !legs && !(mine ? 0 : green) && !strcasestr(b, "color") && !strcasestr(b, "colour") && !strcasestr(b, "tint")) { TELL(); continue; }
                 int kind = mine == 5 ? 4 : mine ? mine : !green;
-                if (mine == 3) {                                  /* the outfit is one material (0.3.36: the trousers turned red too): its parts by name */
+                if (mine == 3 && !strncasecmp(b, "Color 3", 7)) { why = "left alone (skin)"; TELL(); continue; }
+                if (mine == 3 && !strncasecmp(b, "Color 2B", 8)) { why = "left alone (black shirt)"; TELL(); continue; }
+                /* 0.3.38's log: his jacket, trousers, shirt, shoes and skin are one material with colour groups (1 jacket, 2 trousers, 2B shirt, 3 skin) */
+                if (mine == 3 && !strncasecmp(b, "Color 2", 7)) kind = 6;
+                else if (mine == 3 && (!strncasecmp(b, "Color 1", 7) || strcasestr(b, "hero") || strcasestr(b, "core"))) kind = 3;
+                else if (mine == 3) {                             /* another material: its parts by name */
                     if (strcasestr(b, "pant") || strcasestr(b, "trouser") || strcasestr(b, "leg") || strcasestr(b, "jean") || strcasestr(b, "bottom")) kind = 6;
                     else if (strcasestr(b, "stripe") || strcasestr(b, "line") || strcasestr(b, "trim") || strcasestr(b, "band")) kind = 7;
                     else if (strcasestr(b, "skin") || strcasestr(b, "hand") || strcasestr(b, "glove") || strcasestr(b, "shoe") || strcasestr(b, "sole") || strcasestr(b, "lace")) { TELL(); continue; }
@@ -1465,7 +1471,6 @@ static void find_trix(uint64_t who)
                         else if (hi < .06f) { why = "left alone (black)"; TELL(); continue; }
                         else if (!green && val.b > val.r * 1.3f && val.b >= val.g && hi < .5f) kind = 6;
                     }
-                    if (legs && kind == 3) kind = 6;
                 }
                 why = kind == 7 ? "stripes" : kind == 6 ? "trousers" : kind == 4 ? "eyes" : kind == 3 ? (logo ? "shirt (logo)" : "shirt") : kind == 2 ? "hair" : kind ? "Omnitrix 2nd" : "Omnitrix";
                 TELL();
