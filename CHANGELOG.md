@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.34
+
+- Mod menu with three pages: graphics, city and sky, style.
+- New: Omnitrix colours, picture styles, brightness, more weather, every hour of the day and more alien sizes.
+- New: save your own mode, surprise mode, reset, and codes to share your settings with friends.
+- New: movie mode, and a cool mode that helps when the phone gets hot.
+- BEST LOOK is lighter, and changing trees and grass no longer stops the game.
+- The app finds updates more often.
+
 ## v0.3.33
 
 - New: MOD MENU in the launcher. Turn it on to get a MOD MENU button in the game.

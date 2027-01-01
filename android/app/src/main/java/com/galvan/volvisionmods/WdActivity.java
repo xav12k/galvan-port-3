@@ -253,7 +253,7 @@ public class WdActivity extends SDLActivity {
     private final android.content.BroadcastReceiver battery = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context c, android.content.Intent i) {
             int t = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
-            if (t > 0 && Mods.heat(WdActivity.this, t)) sendMods();
+            if (t > 0 && Mods.heat(WdActivity.this, t)) try { sendMods(); } catch (UnsatisfiedLinkError ignored) { /* the game is not loaded yet: it asks by itself */ }
             if (t > 0) try { nativeBattery(t); nativeScreen(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())); } catch (UnsatisfiedLinkError e) { Log.w("WDRecomp", "battery: " + e); }
         }
     };
