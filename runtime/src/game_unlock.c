@@ -1320,6 +1320,22 @@ static int paint(const rgba_t *first, const rgba_t *second, const rgba_t *hair, 
     for (int i = 0; i < nc; i++) free(c[i].parms);
     return nc;
 }
+/* Does this material, or one it was made from, name a colour of the eyes? */
+static int names_eyes(uint64_t m)
+{
+    char b[128];
+    for (int k = 0; k < 6 && alive(m); k++) {
+        const uint64_t v = variable(g64(m + 0x10), "VectorParameterValues"), a = v ? g64(m + g32(v + 0x44)) : 0;
+        const int cnt = v ? (int)g32(m + g32(v + 0x44) + 8) : 0;
+        for (int x = 0; a && x < cnt && x < 64; x++) {
+            NM(a + 48ull * (unsigned)x, b);
+            if (strcasestr(b, "eye") || strcasestr(b, "iris") || strcasestr(b, "pupil")) return 1;
+        }
+        const uint64_t up = variable(g64(m + 0x10), "Parent");
+        m = up ? g64(m + g32(up + 0x44)) : 0;
+    }
+    return 0;
+}
 static void find_trix(uint64_t who)
 {
     static uint64_t told[40]; static int nt;
@@ -1368,6 +1384,12 @@ static void find_trix(uint64_t who)
             const uint64_t v = variable(g64(up + 0x10), "Parent");
             up = v ? g64(up + g32(v + 0x44)) : 0;
         }
+        /* an alien's eyes: a material of their own, or the colours of the eyes in another one (only when eyes are chosen) */
+        if (!ben && !hit && M.eyes > 0) {
+            for (uint64_t u = mat; !eye && alive(u); ) { eye = strcasestr(NM(u + 0x18, b), "eye") != NULL; const uint64_t v = variable(g64(u + 0x10), "Parent"); u = v ? g64(u + g32(v + 0x44)) : 0; }
+            if (!eye && names_eyes(mat)) face = 1;
+        }
+        if (ben && face && !names_eyes(mat)) face = 0;
         if (hit) clothes = face = eye = 0;
         if (hair) clothes = face = eye = 0;
         if (!hit && !hair && !clothes && !face && !eye) continue;
