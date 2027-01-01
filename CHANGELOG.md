@@ -4,7 +4,7 @@
 
 - Fixed the picture being too big for the screen with frame generation on.
 - A game loose in the Download folder can now be moved into its own folder with one press, so it no longer closes at start.
-- Logs now show the game's own error message when it closes by itself.
+- Logs now show the game's own error message and the game's packed files when it closes by itself.
 
 ## v0.3.28
 

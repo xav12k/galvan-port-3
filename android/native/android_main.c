@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <android/log.h>
 #include <android/native_window.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -688,6 +689,25 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
     w64_log("[diag] Render: %dx%d | Preset: %s | FPS cap: %d | JIT: wdjit-v2", g_sw, g_sh, preset, fps_cap);
     w64_log("[diag] Game: %s | User: %s | Saves: %s", w64_gamedir, w64_userdir,
             getenv("W64_SAVEDIR") ? getenv("W64_SAVEDIR") : "(default)");
+    /* The game's packed files with their sizes: the shader library and everything else is read from them, and a copy with one
+     * missing or cut short closes itself at start with an error box (0.3.29's log: "ShaderArchive-Global-"). */
+    {
+        char pk[1024];
+        w64_host_path("C:\\Game\\Galvan\\Content\\Paks", pk, sizeof pk);
+        DIR *d = opendir(pk);
+        if (!d) w64_log("[diag] game packs: cannot open %s", pk);
+        else {
+            struct dirent *de; int n = 0;
+            while ((de = readdir(d)) && n < 40) {
+                if (de->d_name[0] == '.') continue;
+                char f[1400]; struct stat st;
+                snprintf(f, sizeof f, "%s/%s", pk, de->d_name);
+                if (stat(f, &st) == 0) { w64_log("[diag] game pack: %s %lld bytes", de->d_name, (long long)st.st_size); n++; }
+            }
+            closedir(d);
+            if (!n) w64_log("[diag] game packs: none in %s", pk);
+        }
+    }
     {
         char diagp[1200];
         snprintf(diagp, sizeof diagp, "%s/last_diag.txt", w64_userdir);
