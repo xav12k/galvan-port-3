@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.44
+
+- Ben stays as he is until his model's mod pack is in place.
+
 ## v0.3.43
 
 - New mod: Ben's model (Classic Ben or Classic Ben 2) from a mod pack in Download/Galvan/Mods.

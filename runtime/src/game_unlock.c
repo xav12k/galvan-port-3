@@ -1761,6 +1761,8 @@ static void set_skin(void)
     char b[128], d[128];
     if (!alive(o) || o == done || !strstr(NM(g64(o + 0x10) + 0x18, b), "BenTennyson")) return;
     if (tries++ > 40) return;                             /* (a Ben that never takes it is not tried for ever) */
+    /* the pack's pictures come with it: none there means no pack, and his own parts stay (0.3.43: only his arms were left) */
+    if (!load_picture(o, "C:\\Temp\\skin\\0.png")) { w64_log("[skin] no pictures of the pack in C:\\Temp\\skin: Ben is left as he is"); done = o; return; }
     static uint64_t part[64];
     const int n = parts_of(o, part, 0, 64, 1);
     int hidden = 0, pics = 0, slots = 0;

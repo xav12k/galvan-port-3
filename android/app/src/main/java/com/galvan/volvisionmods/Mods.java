@@ -239,6 +239,7 @@ final class Mods {
             for (String x : new String[] { "pak", "utoc", "ucas" }) { java.io.File f = new java.io.File(paks, "zGalvan_" + SKINS[k] + "_P." + x); if (f.delete()) log.append("took out ").append(f.getName()).append('\n'); }
         java.io.File[] old = pics.listFiles();
         if (old != null) for (java.io.File f : old) f.delete();
+        prefs(c).edit().putBoolean("skin_ready", false).commit();
         if (skin <= 0 || skin >= SKINS.length) return log.length() > 0 ? log.toString() : null;
         java.io.File from = null;
         for (java.io.File d : new java.io.File[] { new java.io.File(Launcher.downloadHome(), "Mods/" + SKINS[skin]), new java.io.File(game, "Mods/" + SKINS[skin]),
@@ -255,6 +256,7 @@ final class Mods {
         int np = 0;
         pics.mkdirs();
         if (t != null) for (java.io.File f : t) if (f.getName().endsWith(".png") && copy(f, new java.io.File(pics, f.getName()))) np++;
+        prefs(c).edit().putBoolean("skin_ready", n == 3 && np > 0).commit();
         return log.append(SKINS[skin]).append(": ").append(n).append(" pack files from ").append(from).append(", ").append(np).append(" pictures").toString();
     }
     private static boolean copy(java.io.File a, java.io.File b) {
@@ -273,7 +275,9 @@ final class Mods {
         int npc = value(c, "npc"), cars = value(c, "cars");
         final boolean space = value(c, "space") == 1;              // the galaxy sky: at night and clear, unless a time or a weather is chosen
         if (space) skyPictures(c);
-        final int skin = value(c, "skin");                         // a model of Ben's from a mod pack (skinPacks): his own colours stay
+        // a model of Ben's from a mod pack (skinPacks): his own colours stay. Only when the pack was put in place: without it the game
+        // has its own Ben, and hiding his parts left only his arms (0.3.43's test)
+        final int skin = prefs(c).getBoolean("skin_ready", false) ? value(c, "skin") : 0;
         final boolean special = skin == 0 && value(c, "special") == 1;          // Special Ben: white hair, red clothes, red eyes, the aliens' eyes red too
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
          .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? (space ? 2300 : -1) : (value(c, "clock") - 1) * 100)
