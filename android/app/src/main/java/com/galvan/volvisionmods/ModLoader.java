@@ -33,6 +33,7 @@ final class ModLoader {
             from = "could not be read: " + e;
         }
         if (dll.length() < 1 << 20) return from == null ? "UE4SS.dll was not found on the phone" : from;
+        String tables = tables(to);
         try {
             File mods = new File(to, "Mods"), own = new File(mods, "PortTest/Scripts");
             if (!own.isDirectory() && !own.mkdirs()) throw new IOException("no folder " + own);
@@ -41,7 +42,41 @@ final class ModLoader {
         } catch (IOException e) {
             return "the test mod could not be written: " + e;
         }
-        return from == null ? "the copy from before" : from;
+        return (from == null ? "the copy from before" : from) + tables;
+    }
+
+    /**
+     * UE4SS tries the game's own object tables once at its start. If the game ended in the middle of that the last time, UE4SS is told
+     * to use its slower list from now on (its own setting for games where the tables do not work).
+     */
+    private static String tables(File to) {
+        File mark = new File(to, "no-object-tables"), ini = new File(to, INI);
+        try {
+            if (!mark.exists()) {
+                String log = read(new File(to, "UE4SS.log"));
+                int began = Math.max(log.lastIndexOf("testing engine-version default"), log.lastIndexOf("Detected pointer hash"));
+                if (began < 0) return "";
+                String after = log.substring(began);
+                if (after.contains("Self test") || after.contains("Faulted while") || after.contains("fall back to GUObjectArray") || after.contains("Starting Lua mod")) return "";
+                write(mark, "");
+            }
+            String s = read(ini), key = "bForceGUObjectArrayForIteration";
+            s = s.contains(key) ? s.replaceAll("(?m)^" + key + "\\s*=.*$", key + " = true") : s + "\n[General]\n" + key + " = true\n";
+            write(ini, s);
+            return "; the object tables stopped the game the last time: the slower list is used";
+        } catch (IOException e) {
+            return "; settings not changed: " + e;
+        }
+    }
+
+    private static String read(File f) throws IOException {
+        if (!f.isFile()) return "";
+        try (InputStream i = new FileInputStream(f)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = i.read(b)) > 0 && o.size() < 8 << 20;) o.write(b, 0, n);
+            return new String(o.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     static boolean ready(File user) { return new File(user, AT + "/" + DLL).length() >= 1 << 20; }

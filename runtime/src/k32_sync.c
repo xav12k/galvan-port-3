@@ -438,6 +438,28 @@ done:
     fclose(f);
     return r;
 }
+/* What a program's own memory is: each section of its file with its rights. UE4SS asks whether an address is code or data. */
+static uint32_t section_rights(const w64_module_t *m, uint64_t a, uint64_t *size)
+{
+    const uint64_t pe = m->base + rd32(m->base + 0x3C), first = pe + 24 + rd16(pe + 20);
+    const int n = rd16(pe + 6);
+    uint64_t next = m->base + m->size;
+    for (int i = 0; i < n; i++) {
+        const uint64_t s = first + (uint64_t)i * 40, lo = m->base + rd32(s + 12);
+        uint64_t len = rd32(s + 8), raw = rd32(s + 16);
+        if (raw > len) len = raw;
+        const uint64_t hi = (lo + len + 0xFFF) & ~0xFFFull;
+        const uint32_t f = rd32(s + 36);
+        if (a >= lo && a < hi) {
+            *size = hi - a;
+            if (f & 0x20000000u) return f & 0x80000000u ? 0x40 : 0x20;      /* EXECUTE_READWRITE, EXECUTE_READ */
+            return f & 0x80000000u ? 0x04 : 0x02;                           /* READWRITE, READONLY */
+        }
+        if (lo > a && lo < next) next = lo;
+    }
+    *size = next - a;
+    return 0x02;
+}
 static void VirtualQuery_(CPU *c)                       /* MEMORY_BASIC_INFORMATION (48 bytes) */
 {
     uint64_t a = A(0) & ~0xFFFull;
@@ -450,6 +472,7 @@ static void VirtualQuery_(CPU *c)                       /* MEMORY_BASIC_INFORMAT
     if (m) {
         state = 0x1000; prot = 0x04; type = 0x1000000;
         base = m->base; size = (m->base + m->size) - a;
+        if (w64_hooks_on) prot = section_rights(m, a, &size);
     } else {
         int hit = 0;
         pthread_mutex_lock(&g_vmu);
@@ -474,6 +497,9 @@ static void VirtualQuery_(CPU *c)                       /* MEMORY_BASIC_INFORMAT
             }
         }
     }
+#ifdef W64_LAZY_JIT
+    { int32_t w64_jit_is_plain_code(uint64_t); if (w64_hooks_on && !m && state == 0x1000 && w64_jit_is_plain_code(a)) { prot = 0x40; size = 0x1000; } }   /* (hooks.c) */
+#endif
     memcpy(mbi, &a, 8); memcpy(mbi + 8, &base, 8); memcpy(mbi + 16, &prot, 4);
     memcpy(mbi + 24, &size, 8); memcpy(mbi + 32, &state, 4); memcpy(mbi + 36, &prot, 4); memcpy(mbi + 40, &type, 4);
     RET(48);

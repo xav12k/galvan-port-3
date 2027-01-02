@@ -472,7 +472,8 @@ static void GetProcAddress_(CPU *c)
     const char *dll = host_dll(h);
     uint64_t r = w64_hostfn_named(dll, name);
     if (!r && dll && (!strcmp(dll, "kernelbase.dll") || !strcmp(dll, "ntdll.dll"))) r = w64_hostfn_named("KERNEL32.dll", name);
-    if (w64_trace || !r) w64_log("[mod] GetProcAddress(%s, %s) -> %s", dll ? dll : "?", name, r ? "ok" : "NULL");
+    static _Atomic int wine;            /* (UE4SS asks for this one again and again) */
+    if (w64_trace || (!r && (strcmp(name, "wine_get_version") || !wine++))) w64_log("[mod] GetProcAddress(%s, %s) -> %s", dll ? dll : "?", name, r ? "ok" : "NULL");
     if (!r) w64_set_last_error(127);
     RET(r);
 }
