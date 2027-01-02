@@ -2,12 +2,9 @@
 
 ## v0.3.41
 
-- The game is found by its exe wherever it is kept on the phone, and the app remembers the place.
-- The game can move from the app's own folder to Download/Galvan with one tap.
-
-## v0.3.40
-
-- Mod menu: Albedo mode turns the Omnitrix screens red too: the alien wheel, its icons and the health bar.
+- The game is found by its exe wherever it is kept on the phone.
+- The game can move to Download/Galvan with one tap.
+- Albedo mode turns the Omnitrix screens red too.
 
 ## v0.3.39
 
