@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.42
+
+- The log names each character's model and skeleton.
+
 ## v0.3.41
 
 - The game is found by its exe wherever it is kept on the phone.

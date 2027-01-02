@@ -1499,6 +1499,18 @@ static void find_trix(uint64_t who)
     }
     (void)first;
     if (tell) w64_log("[omni] %s, %d parts, %d materials: %s", NM(cls + 0x18, b), n, na, line);
+    /* the detector for a new model (a mod pack puts one at the same place): each part's model, where it is in the game, its skeleton */
+    if (tell) for (int i = 0; i < n; i++) {
+        const uint64_t pc = g64(part[i] + 0x10), v = variable(pc, "SkeletalMeshAsset") ? variable(pc, "SkeletalMeshAsset") : variable(pc, "SkeletalMesh");
+        const uint64_t mesh = v ? g64(part[i] + g32(v + 0x44)) : 0;
+        if (!alive(mesh)) continue;
+        char mp[400], sp[400], x[128]; int ml = 0, sl = 0;
+        mp[0] = sp[0] = 0;
+        for (uint64_t o = mesh, k = 0; alive(o) && k < 8; o = g64(o + 0x20), k++) { char t2[400]; snprintf(t2, sizeof t2, "%s%s%s", NM(o + 0x18, x), ml ? "." : "", mp); ml = snprintf(mp, sizeof mp, "%s", t2); }
+        const uint64_t sv = variable(g64(mesh + 0x10), "Skeleton"), sk = sv ? g64(mesh + g32(sv + 0x44)) : 0;
+        for (uint64_t o = sk, k = 0; alive(o) && k < 8; o = g64(o + 0x20), k++) { char t2[400]; snprintf(t2, sizeof t2, "%s%s%s", NM(o + 0x18, x), sl ? "." : "", sp); sl = snprintf(sp, sizeof sp, "%s", t2); }
+        w64_log("[model] %s %s: model %s, skeleton %s", NM(cls + 0x18, b), NM(part[i] + 0x18, d), mp, sl ? sp : "?");
+    }
 }
 static rgba_t turn_of(double t)                            /* the rainbow */
 {
