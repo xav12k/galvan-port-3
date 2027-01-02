@@ -104,8 +104,24 @@ public class Launcher extends Activity {
         return out;
     }
 
-    /** Preferred import destination: mounted volume with the most free space (prefers SD card for 23.5 GB PAK). */
+    /** The game's home that players see: Download/Galvan (the same folder as Download/GALVAN, Android does not tell the cases apart). */
+    static File downloadHome() { return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Galvan"); }
+    static boolean allFiles(Activity a) {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return a.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    static boolean inAppData(File f) { return f != null && f.getAbsolutePath().contains("/Android/data/"); }
+    /** The game in Download/Galvan, by its exe: there, or one folder down (Download/Galvan/<any>/Galvan-Win64-Shipping.exe). */
+    static File atHome() {
+        File h = downloadHome();
+        if (GameImporter.installed(h)) return h;
+        File[] in = h.listFiles();
+        if (in != null) for (File f : in) if (f.isDirectory() && GameImporter.installed(f)) return f;
+        return null;
+    }
+    /** Preferred import destination: Download/Galvan when the app may write there, else the mounted volume with the most free space. */
     static File bestImportDir(Activity a) {
+        if (allFiles(a)) { File h = downloadHome(); h.mkdirs(); if (h.isDirectory()) return h; }
         List<File> dirs = allImportDirs(a);
         File best = dirs.get(0);
         long bestFree = GameImporter.freeBytes(best);
@@ -130,6 +146,11 @@ public class Launcher extends Activity {
 
     /** Locates installed game data across internal storage, removable SD card, and OBB dirs. */
     static File gameDir(Activity a) {
+        /* Download/Galvan first (the player's own folder), then one found elsewhere, then the app's own folders (Android/data) */
+        String own0 = a.getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_FOUND, null);
+        if (own0 != null && !inAppData(new File(own0)) && GameImporter.installed(new File(own0))) return new File(own0);
+        File home = atHome();
+        if (home != null) return home;
         for (File d : allImportDirs(a)) {
             if (GameImporter.installed(d)) return d;
         }
@@ -152,7 +173,7 @@ public class Launcher extends Activity {
     }
     private void askAccess() {
         wantsAccess = true;
-        if (Build.VERSION.SDK_INT < 30) { requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE }, 7); return; }
+        if (Build.VERSION.SDK_INT < 30) { requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE }, 7); return; }
         try {
             startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
@@ -206,6 +227,7 @@ public class Launcher extends Activity {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!GameImporter.installed(g)) find();
         else if (!g.getAbsolutePath().equals(p.getString(PREF_TOLD, ""))) find();       // the first start with it: say so, once
+        else if (inAppData(g) && (access() || !p.getBoolean(PREF_HOME_LATER, false))) find();   // in Android/data: the Shipping exe looked for everywhere else first
     }
     private void find() {
         if (finding || importer != null) return;
@@ -222,19 +244,38 @@ public class Launcher extends Activity {
         new Thread(() -> {
             final long t0 = System.currentTimeMillis();
             GameFinder.Found f;
-            if (here) { f = new GameFinder.Found(); f.game = have; }
-            else f = GameFinder.look(storageRoots(), n -> js("onLooking(" + n + ")"));
+            if (here && !(inAppData(have) && access())) { f = new GameFinder.Found(); f.game = have; }
+            else {
+                f = GameFinder.look(storageRoots(), n -> js("onLooking(" + n + ")"));       // by the Shipping exe
+                if (here && (f.game == null || inAppData(f.game))) { f = new GameFinder.Found(); f.game = have; }
+            }
             long size = 0;
             File[] paks = f.game == null ? null : new File(f.game, "Galvan/Content/Paks").listFiles();
             if (paks != null) for (File x : paks) size += x.length();
             final long left = 1600 - (System.currentTimeMillis() - t0), bytes = size;          // (long enough to be read)
             if (left > 0) try { Thread.sleep(left); } catch (InterruptedException ignored) { }
             Log.i("WDRecomp", "find: " + f.folders + " folders in " + f.millis + " ms, game " + f.game + ", pack " + f.pack + ", archive " + f.archive + ", part " + f.part);
-            ui.post(() -> { finding = false; if (!isFinishing() && !isDestroyed()) found(f, bytes); });
+            final GameFinder.Found got = f;
+            ui.post(() -> { finding = false; if (!isFinishing() && !isDestroyed()) found(got, bytes); });
         }, "find").start();
     }
     private void found(GameFinder.Found f, long bytes) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (f.game != null && inAppData(f.game) && p.getBoolean(PREF_HOME_LATER, false)) { refresh(); return; }   // (no other copy; the player said later)
+        if (f.game != null && inAppData(f.game)) {          // in Android/data, and no copy of the game anywhere else: Download/Galvan is offered
+            p.edit().putString(PREF_TOLD, f.game.getAbsolutePath()).apply();
+            refresh();
+            if (!allFiles(this)) {
+                card(Words.t("GAME FILES"), Words.t("DOWNLOAD/GALVAN"), "GALVAN", Words.t("KEEP THE GAME IN DOWNLOAD/GALVAN?"),
+                    new String[] { Words.t("The game is in the app's own folder (Android/data)."), Words.t("Android asks you once: allow access to all files, then come back.") },
+                    new String[][] { { Words.t("ALLOW"), "allow" }, { Words.t("PLAY"), "play" }, { Words.t("LATER"), "homelater" } }, false);
+                return;
+            }
+            card(Words.t("GAME FILES"), Words.t("DOWNLOAD/GALVAN"), bytes > 0 ? String.format(Locale.ROOT, "%.1f GB", bytes / 1e9) : "GALVAN", Words.t("MOVE THE GAME TO DOWNLOAD/GALVAN?"),
+                new String[] { Words.t("The game is in the app's own folder (Android/data)."), Words.t("It goes to %s. Nothing else is touched.", downloadHome().getAbsolutePath()) },
+                new String[][] { { Words.t("MOVE IT"), "movehome" }, { Words.t("PLAY"), "play" }, { Words.t("LATER"), "homelater" } }, false);
+            return;
+        }
         if (f.game != null) {
             String at = f.game.getAbsolutePath();
             SharedPreferences.Editor e = p.edit().putString(PREF_TOLD, at);
@@ -317,6 +358,88 @@ public class Launcher extends Activity {
                 new String[] { Words.t("Make a folder called %s in %s, and move Engine and Galvan into it.", MOVE_TO, g.getName()) },
                 new String[][] { { Words.t("TRY AGAIN"), "find" }, { Words.t("OK"), "" } }, false);
         }
+    }
+
+    static final String PREF_HOME_LATER = "home_later";
+    private volatile boolean movingHome;
+    /* The game from Android/data to Download/Galvan: each folder renamed where Android lets it (instant), else file by file, each file
+     * copied and then deleted, so that no more room is needed than the biggest file. */
+    private void moveHome() {
+        final File from = gameDir(this), to = downloadHome();
+        if (movingHome || !inAppData(from) || !GameImporter.installed(from) || !allFiles(this)) return;
+        movingHome = true;
+        card(Words.t("GAME FILES"), Words.t("MOVING"), "GALVAN", Words.t("MOVING THE GAME TO DOWNLOAD/GALVAN"), new String[] { Words.t("Please wait…") }, new String[0][], true);
+        new Thread(() -> {
+            String why = null;
+            long[] all = { 0, 0 }; long[] biggest = { 0 };
+            sizeOf(from, all, biggest);
+            final boolean sd = isSdCard(this, from);
+            to.mkdirs();
+            long free = GameImporter.freeBytes(to);
+            if (!to.isDirectory()) why = "no folder";
+            else if (free < (sd ? all[0] : biggest[0]) + 200_000_000L)
+                why = Words.t("%.1f GB more free space is needed.", ((sd ? all[0] : biggest[0]) + 200_000_000L - free) / 1e9);
+            final long total = all[0];
+            final long[] done = { 0 }; final int[] shown = { -1 };
+            if (why == null) {
+                File[] list = from.listFiles();
+                if (list != null) for (File c : list) {
+                    if (!move(c, new File(to, c.getName()), done, total, shown)) { why = Words.t("%s could not be moved.", c.getName()); break; }
+                }
+            }
+            final String err = why;
+            Log.i("WDRecomp", "move home " + from + " -> " + to + ": " + (err == null ? "ok" : err));
+            ui.post(() -> {
+                movingHome = false;
+                if (isFinishing() || isDestroyed()) return;
+                File got = atHome();
+                if (err == null && got != null) {
+                    from.delete();
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_FOUND, got.getAbsolutePath()).putString(PREF_TOLD, got.getAbsolutePath()).apply();
+                    refresh();
+                    card(Words.t("GAME FILES"), Words.t("MOVED ✓"), "GALVAN", Words.t("YOU CAN PLAY NOW"), new String[] { got.getAbsolutePath() },
+                        new String[][] { { Words.t("PLAY"), "play" }, { Words.t("OK"), "" } }, false);
+                } else {
+                    refresh();
+                    card(Words.t("GAME FILES"), Words.t("NOT MOVED"), "GALVAN", Words.t("THE GAME STAYS WHERE IT IS"),
+                        new String[] { err == null ? Words.t("Please check your game folder.") : err, Words.t("The files that moved already are in %s.", to.getAbsolutePath()) },
+                        new String[][] { { Words.t("TRY AGAIN"), "movehome" }, { Words.t("OK"), "" } }, false);
+                }
+            });
+        }, "move-home").start();
+    }
+    private static void sizeOf(File f, long[] all, long[] biggest) {
+        File[] in = f.listFiles();
+        if (in == null) { all[0] += f.length(); biggest[0] = Math.max(biggest[0], f.length()); return; }
+        for (File c : in) sizeOf(c, all, biggest);
+    }
+    private boolean move(File from, File to, long[] done, long total, int[] shown) {
+        if (from.isDirectory()) {
+            if (!to.exists() && from.renameTo(to)) { long[] a = { 0, 0 }, b = { 0 }; sizeOf(to, a, b); done[0] += a[0]; tell(done, total, shown); return true; }
+            if (!to.isDirectory() && !to.mkdirs()) return false;
+            File[] in = from.listFiles();
+            if (in != null) for (File c : in) if (!move(c, new File(to, c.getName()), done, total, shown)) return false;
+            from.delete();
+            return true;
+        }
+        final long n = from.length();
+        if (to.exists() && to.length() == n) { from.delete(); done[0] += n; tell(done, total, shown); return true; }     // (moved before)
+        if (from.renameTo(to)) { done[0] += n; tell(done, total, shown); return true; }
+        File part = new File(to.getParentFile(), to.getName() + ".part");
+        try (java.nio.channels.FileChannel in = new FileInputStream(from).getChannel(); java.nio.channels.FileChannel out = new FileOutputStream(part).getChannel()) {
+            long at = 0;
+            while (at < n) { long k = in.transferTo(at, Math.min(64L << 20, n - at), out); if (k <= 0) break; at += k; done[0] += k; tell(done, total, shown); }
+            if (at != n) return false;
+        } catch (java.io.IOException e) { Log.w("WDRecomp", "move " + from + ": " + e); part.delete(); return false; }
+        if (!part.renameTo(to)) { part.delete(); return false; }
+        return from.delete() || true;
+    }
+    private void tell(long[] done, long total, int[] shown) {
+        final int pc = total > 0 ? (int) (done[0] * 100 / total) : 0;
+        if (pc == shown[0]) return;
+        shown[0] = pc;
+        ui.post(() -> card(Words.t("GAME FILES"), pc + "%", "GALVAN", Words.t("MOVING THE GAME TO DOWNLOAD/GALVAN"),
+            new String[] { String.format(Locale.ROOT, "%.1f / %.1f GB", done[0] / 1e9, total / 1e9) }, new String[0][], true));
     }
 
     /** Accessible save directory in Android/media/<pkg>/saves with .nomedia (falls back to userDir/steam_saves). */
@@ -932,6 +1055,8 @@ public class Launcher extends Activity {
                     case "folder": pickFolder(); break;
                     case "play": if (GameImporter.installed(gameDir(Launcher.this)) && !askMove()) startGame(); break;
                     case "move": moveGame(); break;
+                    case "movehome": moveHome(); break;
+                    case "homelater": getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_HOME_LATER, true).apply(); break;
                     case "playanyway": if (GameImporter.installed(gameDir(Launcher.this))) startGame(); break;
                     case "unpack": if (packFound != null && importer == null) unpack(packFound, null); break;
                     default: break;
@@ -1143,7 +1268,7 @@ public class Launcher extends Activity {
                 targetKind,
                 GameImporter.freeBytes(target) / 1e9,
                 target.getAbsolutePath(),
-                obb != null ? obb.getAbsolutePath() : "Android/obb/com.galvan.volvisionmods",
+                obb != null ? obb.getAbsolutePath() : "Android/obb/" + getPackageName(),
                 saveDir(this).getAbsolutePath(),
                 userDir(this).getAbsolutePath()));
 

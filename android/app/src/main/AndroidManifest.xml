@@ -10,6 +10,7 @@
     <!-- the player's game folder is found by itself (GameFinder.java) and played from where it is; asked for once, on the first start -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- updates from this project's GitHub releases (Updater.java): Android still asks the player each time -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- allowNativeHeapPointerTagging=false: guest x86-64 code treats pointers as plain 64-bit integers. -->
