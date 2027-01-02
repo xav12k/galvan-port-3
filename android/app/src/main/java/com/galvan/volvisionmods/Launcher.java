@@ -255,7 +255,8 @@ public class Launcher extends Activity {
             final long left = 1600 - (System.currentTimeMillis() - t0), bytes = size;          // (long enough to be read)
             if (left > 0) try { Thread.sleep(left); } catch (InterruptedException ignored) { }
             Log.i("WDRecomp", "find: " + f.folders + " folders in " + f.millis + " ms, game " + f.game + ", pack " + f.pack + ", archive " + f.archive + ", part " + f.part);
-            ui.post(() -> { finding = false; if (!isFinishing() && !isDestroyed()) found(f, bytes); });
+            final GameFinder.Found got = f;
+            ui.post(() -> { finding = false; if (!isFinishing() && !isDestroyed()) found(got, bytes); });
         }, "find").start();
     }
     private void found(GameFinder.Found f, long bytes) {
