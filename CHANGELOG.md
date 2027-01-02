@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.41
+
+- The game is kept in Download/Galvan: found there by its exe, and moved there from the app's own folder with one tap.
+
 ## v0.3.40
 
 - Mod menu: Albedo mode turns the Omnitrix screens red too: the alien wheel, its icons and the health bar.
