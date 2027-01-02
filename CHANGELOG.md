@@ -2,7 +2,8 @@
 
 ## v0.3.41
 
-- The game is kept in Download/Galvan: found there by its exe, and moved there from the app's own folder with one tap.
+- The game is found by its exe wherever it is kept on the phone, and the app remembers the place.
+- The game can move from the app's own folder to Download/Galvan with one tap.
 
 ## v0.3.40
 

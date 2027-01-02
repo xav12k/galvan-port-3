@@ -227,7 +227,7 @@ public class Launcher extends Activity {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!GameImporter.installed(g)) find();
         else if (!g.getAbsolutePath().equals(p.getString(PREF_TOLD, ""))) find();       // the first start with it: say so, once
-        else if (inAppData(g) && !p.getBoolean(PREF_HOME_LATER, false)) find();        // in Android/data: Download/Galvan is offered
+        else if (inAppData(g) && (access() || !p.getBoolean(PREF_HOME_LATER, false))) find();   // in Android/data: the Shipping exe looked for everywhere else first
     }
     private void find() {
         if (finding || importer != null) return;
@@ -261,7 +261,8 @@ public class Launcher extends Activity {
     }
     private void found(GameFinder.Found f, long bytes) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (f.game != null && inAppData(f.game) && !p.getBoolean(PREF_HOME_LATER, false)) {          // in Android/data: Download/Galvan
+        if (f.game != null && inAppData(f.game) && p.getBoolean(PREF_HOME_LATER, false)) { refresh(); return; }   // (no other copy; the player said later)
+        if (f.game != null && inAppData(f.game)) {          // in Android/data, and no copy of the game anywhere else: Download/Galvan is offered
             p.edit().putString(PREF_TOLD, f.game.getAbsolutePath()).apply();
             refresh();
             if (!allFiles(this)) {
