@@ -670,6 +670,8 @@ public class Launcher extends Activity {
         if (hasLog) {
             appendTailFiltered(sb, logFile, 256L * 1024L, "copy-log");
         }
+        File skinLog = new File(userDir(this), "skin.log");           // what the Ben's model mod put in place (Mods.skinPacks)
+        if (skinLog.isFile() && skinLog.length() > 0L) sb.append("\n--- Ben's model ---\n").append(readSmallFile(skinLog)).append('\n');
         File errFile = new File(userDir(this), "stderr.log");
         if (errFile.isFile() && errFile.length() > 0L) {
             String errTail = readSmallFile(errFile);
@@ -1351,6 +1353,10 @@ public class Launcher extends Activity {
         i.putExtra("weak", weak);
         i.putExtra("res_mode", weak ? "540" : p.getString(PREF_RES, defaultRes()));
         GameText.install(this, gameDir(this), userDir(this), Words.language(this));
+        String skin = Mods.skinPacks(this, gameDir(this));
+        try (java.io.FileWriter w = new java.io.FileWriter(new File(userDir(this), "skin.log"))) { w.write(skin == null ? "" : skin + "\n"); } catch (java.io.IOException e) { /* only the log */ }
+        if (skin != null && skin.contains("no pack"))
+            android.widget.Toast.makeText(this, Words.t("Put the Ben model pack in Download/Galvan/Mods first."), android.widget.Toast.LENGTH_LONG).show();
         i.putExtra("gfx_preset", weak ? "low" : p.getString(PREF_PRESET, defaultPreset()));
         i.putExtra("fps_cap", weak ? 30 : p.getInt(PREF_FPS, defaultFps()));
         if (FrameGen.on(this)) {

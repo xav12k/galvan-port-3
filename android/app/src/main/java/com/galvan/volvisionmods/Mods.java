@@ -51,6 +51,7 @@ final class Mods {
         new Mod(2, "eyes", "Ben's eyes", 32, 0, COLOURS),
         new Mod(2, "special", "Albedo mode", 32, 0, "Off", "On"),
         new Mod(1, "space", "Galaxy sky", 0, 0, "Off", "On"),
+        new Mod(2, "skin", "Ben's model", 0, 0, "Game's own", "Classic Ben", "Classic Ben 2"),
     };
     /** what MAX FPS, BALANCED and BEST LOOK choose: graphics, people and cars; the others stay as they are */
     static final String[] QUICK = { "MAX FPS", "BALANCED", "BEST LOOK" };
@@ -139,6 +140,8 @@ final class Mods {
         if (m == null) return;
         int n = m.values.length;
         SharedPreferences.Editor e = prefs(c).edit().putInt(key, (chosen(c, key) + by + n) % n).remove("bad_" + key);
+        if ("skin".equals(key) && (chosen(c, key) + by + n) % n > 0) e.putInt("special", 0);   // a new model: no Albedo mode on it
+        if ("special".equals(key) && value(c, "skin") > 0) e.putInt("special", 0);
         if ("special".equals(key)) for (String k : new String[] { "hair", "clothes", "eyes", "omni", "omni2" }) e.remove(k);   // Special Ben on or off: Ben's own look comes back when it goes off
         e.commit();
     }
@@ -224,6 +227,42 @@ final class Mods {
             } catch (java.io.IOException e) { android.util.Log.w("Mods", "sky picture " + f[0] + ": " + e); }
         }
     }
+    static final String[] SKINS = { null, "ClassicBen", "BenModel2" };
+    /** Ben's model from a mod pack, put in place before the game starts: the pack Download/Galvan/Mods/<name>/zGalvan_<name>_P.pak,
+     *  .utoc and .ucas goes into the game's Paks (the other one is taken out), and its pictures (textures/<slot>.png) go to
+     *  C:\\Temp\\skin, where game_unlock.c gives them to his body. Returns what it did, for the log; null when nothing was chosen. */
+    static String skinPacks(Context c, java.io.File game) {
+        final int skin = value(c, "skin");
+        java.io.File paks = new java.io.File(game, "Galvan/Content/Paks"), pics = new java.io.File(c.getExternalFilesDir(null), "user/C/Temp/skin");
+        StringBuilder log = new StringBuilder();
+        for (int k = 1; k < SKINS.length; k++) if (k != skin)
+            for (String x : new String[] { "pak", "utoc", "ucas" }) { java.io.File f = new java.io.File(paks, "zGalvan_" + SKINS[k] + "_P." + x); if (f.delete()) log.append("took out ").append(f.getName()).append('\n'); }
+        java.io.File[] old = pics.listFiles();
+        if (old != null) for (java.io.File f : old) f.delete();
+        if (skin <= 0 || skin >= SKINS.length) return log.length() > 0 ? log.toString() : null;
+        java.io.File from = null;
+        for (java.io.File d : new java.io.File[] { new java.io.File(Launcher.downloadHome(), "Mods/" + SKINS[skin]), new java.io.File(game, "Mods/" + SKINS[skin]),
+                new java.io.File(Launcher.downloadHome(), "Mods"), new java.io.File(game, "Mods") })
+            if (new java.io.File(d, "zGalvan_" + SKINS[skin] + "_P.utoc").isFile()) { from = d; break; }
+        if (from == null) return log.append("no pack for ").append(SKINS[skin]).append(" in Download/Galvan/Mods").toString();
+        int n = 0;
+        for (String x : new String[] { "pak", "utoc", "ucas" }) {
+            java.io.File a = new java.io.File(from, "zGalvan_" + SKINS[skin] + "_P." + x), b = new java.io.File(paks, a.getName());
+            if (!a.isFile()) { log.append("missing ").append(a.getName()).append('\n'); continue; }
+            if (copy(a, b)) n++; else log.append("could not copy ").append(a.getName()).append('\n');
+        }
+        java.io.File[] t = new java.io.File(from, "textures").listFiles();
+        int np = 0;
+        pics.mkdirs();
+        if (t != null) for (java.io.File f : t) if (f.getName().endsWith(".png") && copy(f, new java.io.File(pics, f.getName()))) np++;
+        return log.append(SKINS[skin]).append(": ").append(n).append(" pack files from ").append(from).append(", ").append(np).append(" pictures").toString();
+    }
+    private static boolean copy(java.io.File a, java.io.File b) {
+        if (b.isFile() && b.length() == a.length() && b.lastModified() >= a.lastModified()) return true;
+        try (java.io.InputStream in = new java.io.FileInputStream(a); java.io.OutputStream out = new java.io.FileOutputStream(b)) {
+            byte[] x = new byte[1 << 20]; int k; while ((k = in.read(x)) > 0) out.write(x, 0, k); return true;
+        } catch (java.io.IOException e) { android.util.Log.w("Mods", "copy " + a + ": " + e); return false; }
+    }
     /** For the running game (game_unlock.c, w64_mods). */
     static String lines(Context c, boolean hud) {
         LinkedHashMap<String, String> now = new LinkedHashMap<>();
@@ -234,11 +273,12 @@ final class Mods {
         int npc = value(c, "npc"), cars = value(c, "cars");
         final boolean space = value(c, "space") == 1;              // the galaxy sky: at night and clear, unless a time or a weather is chosen
         if (space) skyPictures(c);
-        final boolean special = value(c, "special") == 1;          // Special Ben: white hair, red clothes, red eyes, the aliens' eyes red too
+        final int skin = value(c, "skin");                         // a model of Ben's from a mod pack (skinPacks): his own colours stay
+        final boolean special = skin == 0 && value(c, "special") == 1;          // Special Ben: white hair, red clothes, red eyes, the aliens' eyes red too
         b.append("@scale ").append(scale(c)).append("\n@npc ").append(npc - 1).append("\n@cars ").append(cars == 0 ? -1 : (cars - 1) * 25)
          .append("\n@marks ").append(value(c, "marks") == 1 ? 3 : 12).append("\n@hour ").append(value(c, "clock") == 0 ? (space ? 2300 : -1) : (value(c, "clock") - 1) * 100)
          .append("\n@weather ").append(value(c, "sky") == 0 && space ? 1 : value(c, "sky")).append("\n@space ").append(space ? 1 : 0).append("\n@size ").append(new int[] { 100, 30, 50, 75, 125, 150, 200, 250, 300 }[value(c, "body")]).append("\n@hud ").append(hud ? 1 : 0)
-         .append("\n@omni ").append(special ? 2 : value(c, "omni")).append("\n@omni2 ").append(special ? 9 : value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(special ? 6 : value(c, "hair")).append("\n@clothes ").append(special ? 2 : value(c, "clothes")).append("\n@eyes ").append(special ? 2 : value(c, "eyes")).append("\n@special ").append(special ? 1 : 0)
+         .append("\n@omni ").append(special ? 2 : value(c, "omni")).append("\n@omni2 ").append(special ? 9 : value(c, "omni2")).append("\n@omnifx ").append(value(c, "omnifx")).append("\n@hair ").append(special ? 6 : skin > 0 ? 0 : value(c, "hair")).append("\n@clothes ").append(special ? 2 : skin > 0 ? 0 : value(c, "clothes")).append("\n@eyes ").append(special ? 2 : skin > 0 ? 0 : value(c, "eyes")).append("\n@special ").append(special ? 1 : 0).append("\n@skin ").append(skin)
          .append("\n@calm ").append(value(c, "cool") == 2 || (hot && value(c, "cool") == 1) ? 1 : 0);     // 20 pictures shown at 40: a third less work
         int look = value(c, "look");                               // comic, strength of the colours, warm or cold
         b.append("\n@comic ").append(look == 1 ? 1 : 0).append("\n@colour ").append(new String[] { "1", "1.15", "0", "1.05", "0.95", "1.45", "0.35" }[look])

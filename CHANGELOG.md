@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.3.43
+
+- New mod: Ben's model (Classic Ben or Classic Ben 2) from a mod pack in Download/Galvan/Mods.
+
 ## v0.3.42
 
 - The log names each character's model, its skeleton and Ben's bones.

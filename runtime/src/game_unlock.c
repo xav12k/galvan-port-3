@@ -918,7 +918,7 @@ static int only_when_seen(uint64_t o, int *drivers)
 }
 static int is_in(uint64_t *l, int n, uint64_t o) { for (int i = 0; i < n; i++) if (l[i] == o) return 1; return 0; }
 /* ------------------------------------------------------------------ the mod menu: what the player chose (Mods.java) */
-static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes, special, space; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+static struct { volatile int scale, npc, cars, marks, hour, weather, size, hud, omni, omni2, omnifx, hair, clothes, eyes, special, space, skin; } M = { 0, -1, -1, 12, -1, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 extern volatile int usf_calm __attribute__((weak));       /* steady.c */
 volatile float usf_style[4] = { 0, 1, 1, 0 };             /* the picture's look (gfx/dxvk/prepare.py): 0 or comic, brightness, strength of the colours, warm (+) or cold (-) */
 static pthread_mutex_t g_mod_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -928,15 +928,15 @@ static int g_cvs; static volatile int g_mod_new, g_bad;   /* g_bad: 1 time of da
 void w64_mods(const char *s)
 {
     static int again;
-    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes", "@special", "@space" };
-    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes, &M.special, &M.space };
+    static const char *const MINE[] = { "@scale", "@npc", "@cars", "@marks", "@hour", "@weather", "@size", "@hud", "@omni", "@omni2", "@omnifx", "@hair", "@clothes", "@eyes", "@special", "@space", "@skin" };
+    volatile int *const to[] = { &M.scale, &M.npc, &M.cars, &M.marks, &M.hour, &M.weather, &M.size, &M.hud, &M.omni, &M.omni2, &M.omnifx, &M.hair, &M.clothes, &M.eyes, &M.special, &M.space, &M.skin };
     static const char *const STYLE[] = { "@comic", "@bright", "@colour", "@warm" };
     pthread_mutex_lock(&g_mod_mu);
     while (s && *s) {
         char n[56]; float v;
         if (sscanf(s, "%55s %f", n, &v) == 2) {
             int i = 0;
-            if (n[0] == '@') { for (; i < 16; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
+            if (n[0] == '@') { for (; i < 17; i++) if (!strcmp(n, MINE[i])) *to[i] = (int)v; if (!strcmp(n, "@calm") && &usf_calm) usf_calm = (int)v; for (i = 0; i < 4; i++) if (!strcmp(n, STYLE[i])) usf_style[i] = v; }
             else {
                 while (i < g_cvs && strcmp(g_cv[i].name, n)) i++;
                 if (i == g_cvs && g_cvs < 48) { strcpy(g_cv[g_cvs].name, n); g_cv[g_cvs++].is = v; }
@@ -1748,6 +1748,91 @@ static void set_trix(int turn)                            /* five times a second
     if (!on || other || c1 != M.omni || c2 != M.omni2 || fx != M.omnifx || c3 != M.hair || c4 != M.clothes || c5 != M.eyes || c6 != M.special) { char nb[128]; w64_log("[omni] %s: %d colours changed (%d, %d, %d, hair %d, clothes %d, eyes %d)", NM(g64(o + 0x10) + 0x18, nb), n, M.omni, M.omni2, M.omnifx, M.hair, M.clothes, M.eyes); }
     c1 = M.omni; c2 = M.omni2; fx = M.omnifx; c3 = M.hair; c4 = M.clothes; c5 = M.eyes; c6 = M.special; on = 1;
 }
+/* Ben's model from a mod pack (Mods.java skinPacks, 0.3.43). The pack replaces the mesh of his body (CharacterMesh0) with Xavier's
+ * model, fitted to Ben's own bones; his other parts (Face, Upperbody, Lowerbody, Shoes) are hidden, and each material slot of the new
+ * body gets its picture C:\Temp\skin\<slot>.png: in a changeable copy of the slot's material, its colour pictures take it, its masks
+ * take black (black.png). Everything it finds and does goes to the log as [skin], once for each Ben. */
+static int skin_hide(const char *part) { return !strcmp(part, "Face") || !strcmp(part, "Upperbody") || !strcmp(part, "Lowerbody") || !strcmp(part, "Shoes"); }
+static void set_skin(void)
+{
+    static uint64_t done; static int tries;
+    if (M.skin <= 0 || !alive(g_player)) return;
+    const uint64_t v = variable(g64(g_player + 0x10), "Pawn"), o = v ? g64(g_player + g32(v + 0x44)) : 0;
+    char b[128], d[128];
+    if (!alive(o) || o == done || !strstr(NM(g64(o + 0x10) + 0x18, b), "BenTennyson")) return;
+    if (tries++ > 40) return;                             /* (a Ben that never takes it is not tried for ever) */
+    static uint64_t part[64];
+    const int n = parts_of(o, part, 0, 64, 1);
+    int hidden = 0, pics = 0, slots = 0;
+    uint64_t body = 0;
+    for (int i = 0; i < n; i++) {
+        NM(part[i] + 0x18, d);
+        if (!strcmp(d, "CharacterMesh0")) body = part[i];
+        if (!skin_hide(d)) continue;
+        const uint64_t fn = function(g64(part[i] + 0x10), "SetVisibility");
+        uint8_t *p = fn ? room_for(fn) : NULL;
+        if (!p) { w64_log("[skin] %s: no way to hide it", d); continue; }
+        const uint8_t no = 0, yes = 1;
+        set_parm(fn, p, "bNewVisibility", &no, 1); set_parm(fn, p, "bPropagateToChildren", &yes, 1);
+        if (run(part[i], fn, p)) hidden++;
+        free(p);
+    }
+    if (!body) { w64_log("[skin] %s: no body part (CharacterMesh0)", NM(g64(o + 0x10) + 0x18, b)); return; }
+    /* the model in the body part: the pack's own, or the game's (then the pack did not load) */
+    const uint64_t smv = like(g64(body + 0x10), "SkeletalMeshAsset", 0) ? like(g64(body + 0x10), "SkeletalMeshAsset", 0) : like(g64(body + 0x10), "SkeletalMesh", 0);
+    const uint64_t sm = smv ? g64(body + g32(smv + 0x44)) : 0;
+    call_t c[1]; int nc = add_call(c, 0, 1, body, "GetNumMaterials", NULL, NULL, 0);
+    if (nc && run_many(c, nc)) { const uint64_t q = parm(c[0].fn, NULL, "IntProperty", 1); if (q) memcpy(&slots, c[0].parms + g32(q + 0x44), 4); free(c[0].parms); }
+    w64_log("[skin] %s: model %s, %d material slots, %d parts hidden", NM(g64(o + 0x10) + 0x18, b), alive(sm) ? NM(sm + 0x18, d) : "?", slots, hidden);
+    const uint64_t black = load_picture(o, "C:\\Temp\\skin\\black.png");
+    for (int k = 0; k < slots && k < 32; k++) {
+        char win[64]; snprintf(win, sizeof win, "C:\\Temp\\skin\\%d.png", k);
+        const uint64_t pic = load_picture(o, win);
+        if (!pic) continue;
+        call_t g[1]; int ng = add_call(g, 0, 1, body, "GetMaterial", "IntProperty", &k, 4);
+        uint64_t mat = 0;
+        if (ng && run_many(g, ng)) { const uint64_t q = parm(g[0].fn, NULL, "ObjectProperty", 1); if (q) memcpy(&mat, g[0].parms + g32(q + 0x44), 8); free(g[0].parms); }
+        if (!alive(mat)) { w64_log("[skin] slot %d: no material", k); continue; }
+        uint64_t mid = mat;
+        if (!derives(mat, "MaterialInstanceDynamic")) {
+            const uint64_t fn = function(g64(body + 0x10), "CreateDynamicMaterialInstance"), e = fn ? parm(fn, NULL, "IntProperty", 0) : 0, sp = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0, r = fn ? parm(fn, NULL, "ObjectProperty", 1) : 0;
+            uint8_t *p = e && sp && r ? room_for(fn) : NULL;
+            if (!p) continue;
+            memcpy(p + g32(e + 0x44), &k, 4); memcpy(p + g32(sp + 0x44), &mat, 8);
+            if (run(body, fn, p)) memcpy(&mid, p + g32(r + 0x44), 8);
+            free(p);
+            if (!alive(mid)) { w64_log("[skin] slot %d: no changeable copy of %s", k, NM(mat + 0x18, d)); continue; }
+        }
+        const uint64_t fn = function(g64(mid + 0x10), "SetTextureParameterValue");
+        const uint64_t a = fn ? parm(fn, NULL, "NameProperty", 0) : 0, tv = fn ? parm(fn, NULL, "ObjectProperty", 0) : 0;
+        char line[600]; int ln = 0, set = 0; line[0] = 0;
+        for (uint64_t m = mid; a && tv && alive(m); ) {       /* the pictures it names, here and in what it was made from */
+            const uint64_t vv = variable(g64(m + 0x10), "TextureParameterValues"), arr = vv ? g64(m + g32(vv + 0x44)) : 0;
+            const int cnt = vv ? (int)g32(m + g32(vv + 0x44) + 8) : 0;
+            for (int x = 0; arr && x < cnt && x < 32; x++) {
+                uint8_t e[40];
+                if (!get(arr + 40u * (unsigned)x, e, 40)) break;
+                const char *pn = NM(arr + 40u * (unsigned)x, b);
+                const int mask = strcasestr(pn, "mask") || strcasestr(pn, " id") || strcasestr(pn, "normal");
+                const uint64_t to = mask ? black : pic;
+                if (mask && strcasestr(pn, "normal")) continue;
+                if (!to) continue;
+                uint8_t *q = room_for(fn);
+                if (!q) continue;
+                memcpy(q + g32(a + 0x44), e, 8); memcpy(q + g32(tv + 0x44), &to, 8);
+                if (run(mid, fn, q)) { set++; if (ln < 540) ln += snprintf(line + ln, sizeof line - (size_t)ln, "%s\"%s\"=%s", ln ? ", " : "", pn, mask ? "black" : "picture"); }
+                free(q);
+            }
+            const uint64_t up = variable(g64(m + 0x10), "Parent");
+            m = up ? g64(m + g32(up + 0x44)) : 0;
+            if (m && !derives(m, "MaterialInstance")) break;
+        }
+        if (set) pics++;
+        w64_log("[skin] slot %d (%s): %s", k, NM(mat + 0x18, d), set ? line : "no picture setting in it");
+    }
+    w64_log("[skin] done: %d of %d slots have their picture", pics, slots);
+    done = o; tries = 0;
+}
 static void set_size(void)                                /* of who the player is now: each alien is a body of its own */
 {
     static struct { uint64_t o; double b[3]; int size; } who[32]; static int n;
@@ -1963,7 +2048,7 @@ static void mods(void)
             pthread_mutex_lock(&g_mod_mu); g_cv[i].is = v; pthread_mutex_unlock(&g_mod_mu);
         }
     }
-    hour_of_day(); set_weather(); set_size(); set_hud(M.hud); set_space(); set_ui_red();
+    hour_of_day(); set_weather(); set_size(); set_hud(M.hud); set_space(); set_ui_red(); set_skin();
 }
 static void *menu_main(void *u)
 {
