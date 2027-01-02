@@ -2,7 +2,7 @@
 
 ## v0.3.42
 
-- The log names each character's model and skeleton.
+- The log names each character's model, its skeleton and Ben's bones.
 
 ## v0.3.41
 

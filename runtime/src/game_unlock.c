@@ -1510,6 +1510,41 @@ static void find_trix(uint64_t who)
         const uint64_t sv = variable(g64(mesh + 0x10), "Skeleton"), sk = sv ? g64(mesh + g32(sv + 0x44)) : 0;
         for (uint64_t o = sk, k = 0; alive(o) && k < 8; o = g64(o + 0x20), k++) { char t2[400]; snprintf(t2, sizeof t2, "%s%s%s", NM(o + 0x18, x), sl ? "." : "", sp); sl = snprintf(sp, sizeof sp, "%s", t2); }
         w64_log("[model] %s %s: model %s, skeleton %s", NM(cls + 0x18, b), NM(part[i] + 0x18, d), mp, sl ? sp : "?");
+        /* Ben's bones, for a new model made to fit them (a script puts its bones onto these): name, parent, where each is at rest */
+        static int dumped;
+        if (strstr(b, "BenTennyson") && !dumped) {
+            const uint64_t fnn = function(pc, "GetNumBones"), fbn = function(pc, "GetBoneName"), fpb = function(pc, "GetParentBone"), frp = function(pc, "GetRefPoseTransform");
+            int nb = 0;
+            uint8_t *q = fnn ? room_for(fnn) : NULL;
+            const uint64_t r0 = fnn ? parm(fnn, NULL, "IntProperty", 1) : 0;
+            if (q && r0 && run(part[i], fnn, q)) memcpy(&nb, q + g32(r0 + 0x44), 4);
+            free(q);
+            if (nb < 8 || nb > 600 || !fbn || !fpb) continue;
+            dumped = 1;
+            w64_log("[bones] %s: %d bones (name, parent, position x y z, rotation x y z w, scale)", NM(part[i] + 0x18, d), nb);
+            for (int bi = 0; bi < nb; bi++) {
+                uint8_t nm8[8] = { 0 }, pn8[8] = { 0 }; double tr[12] = { 0 };
+                const uint64_t ai = parm(fbn, NULL, "IntProperty", 0), ar = parm(fbn, NULL, "NameProperty", 1);
+                uint8_t *p1 = ai && ar ? room_for(fbn) : NULL;
+                if (!p1) break;
+                memcpy(p1 + g32(ai + 0x44), &bi, 4);
+                if (run(part[i], fbn, p1)) memcpy(nm8, p1 + g32(ar + 0x44), 8);
+                free(p1);
+                const uint64_t bn = parm(fpb, NULL, "NameProperty", 0), br = parm(fpb, NULL, "NameProperty", 1);
+                uint8_t *p2 = bn && br ? room_for(fpb) : NULL;
+                if (p2) { memcpy(p2 + g32(bn + 0x44), nm8, 8); if (run(part[i], fpb, p2)) memcpy(pn8, p2 + g32(br + 0x44), 8); free(p2); }
+                if (frp) {
+                    const uint64_t ti = parm(frp, NULL, "IntProperty", 0), tr0 = parm(frp, NULL, "StructProperty", 1);
+                    uint8_t *p3 = ti && tr0 ? room_for(frp) : NULL;
+                    if (p3) { memcpy(p3 + g32(ti + 0x44), &bi, 4); if (run(part[i], frp, p3) && g32(tr0 + 0x34) >= 96) memcpy(tr, p3 + g32(tr0 + 0x44), 96); free(p3); }
+                }
+                char bnm[128], pnm[128];
+                name_of(g32((uint64_t)(uintptr_t)nm8), bnm, sizeof bnm); name_of(g32((uint64_t)(uintptr_t)pn8), pnm, sizeof pnm);
+                /* FTransform (doubles): rotation x y z w, position x y z (and a pad), scale x y z */
+                w64_log("[bone] %d %s %s %.4f %.4f %.4f %.6f %.6f %.6f %.6f %.4f %.4f %.4f", bi, bnm, pn8[0] || pn8[1] || pn8[2] || pn8[3] ? pnm : "-",
+                        tr[4], tr[5], tr[6], tr[0], tr[1], tr[2], tr[3], tr[8], tr[9], tr[10]);
+            }
+        }
     }
 }
 static rgba_t turn_of(double t)                            /* the rainbow */
